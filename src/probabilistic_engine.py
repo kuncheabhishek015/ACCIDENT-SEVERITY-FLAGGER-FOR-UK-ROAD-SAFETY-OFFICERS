@@ -14,23 +14,70 @@ class ProbabilisticRiskEngine:
 
     def __init__(self, df: pd.DataFrame):
         self.df = df
-        self.prior_p_severe = float(df['is_severe'].mean()) if 'is_severe' in df.columns else 0.26
+        self.prior_p_severe = float(df['is_severe'].mean()) if 'is_severe' in df.columns else 0.2624
+        self.factor_multipliers = self._precompute_factor_multipliers()
+
+    def _precompute_factor_multipliers(self) -> Dict[str, Dict[int, Dict[str, Any]]]:
+        """Precomputes empirical Bayesian relative risk multipliers LR = P(Severe|Factor) / P(Severe)."""
+        multipliers: Dict[str, Dict[int, Dict[str, Any]]] = {}
+        for col in ['road_type', 'weather_conditions', 'light_conditions', 'junction_detail', 'speed_limit']:
+            if col not in self.df.columns or 'is_severe' not in self.df.columns:
+                continue
+            grouped = self.df.groupby(col)['is_severe'].agg(['count', 'sum', 'mean'])
+            col_map: Dict[int, Dict[str, Any]] = {}
+            for key, row in grouped.iterrows():
+                if pd.isna(key):
+                    continue
+                rate = float(row['mean'])
+                mult = rate / self.prior_p_severe if self.prior_p_severe > 0 else 1.0
+                col_map[int(key)] = {
+                    'count': int(row['count']),
+                    'severe': int(row['sum']),
+                    'p_severe_percent': round(rate * 100, 2),
+                    'risk_multiplier': round(mult, 2),
+                }
+            multipliers[col] = col_map
+        return multipliers
+
+    def get_factor_bayesian_breakdown(self, query_conditions: Dict[str, Any]) -> Dict[str, Any]:
+        """Returns individual factor Bayesian relative-risk multipliers and composite posterior."""
+        factor_details = {}
+        composite_mult = 1.0
+        for col in ['road_type', 'junction_detail', 'weather_conditions', 'light_conditions', 'speed_limit']:
+            val = query_conditions.get(col)
+            info = self.factor_multipliers.get(col, {}).get(int(val)) if val is not None else None
+            if info:
+                factor_details[col] = info
+                composite_mult *= info['risk_multiplier']
+            else:
+                factor_details[col] = {
+                    'count': 0,
+                    'severe': 0,
+                    'p_severe_percent': round(self.prior_p_severe * 100, 2),
+                    'risk_multiplier': 1.0,
+                }
+        return {
+            'prior_p_severe_percent': round(self.prior_p_severe * 100, 2),
+            'naive_composite_multiplier': round(composite_mult, 2),
+            'factors': factor_details,
+        }
 
     def get_historical_evidence(self, query_conditions: Dict[str, Any]) -> Dict[str, Any]:
         """
         Filters dataframe matching query conditions and computes exact historical collision metrics.
-        Query keys can include: road_type, junction_detail, weather_conditions, light_conditions, speed_limit.
+        Tracks match_level ('exact_5_factor', 'broad_3_factor', or 'global_prior') transparently.
         """
         filtered_df = self.df.copy()
-        
+
         for col, val in query_conditions.items():
             if val is not None and col in filtered_df.columns:
                 filtered_df = filtered_df[filtered_df[col] == val]
-                
+
         total_matched = len(filtered_df)
-        
+        match_level = 'exact_5_factor'
+
         if total_matched == 0:
-            # Fallback to broader match (e.g. ignoring speed limit or minor features)
+            match_level = 'broad_3_factor'
             fallback_df = self.df.copy()
             for col in ['road_type', 'weather_conditions', 'light_conditions']:
                 if query_conditions.get(col) is not None and col in fallback_df.columns:
@@ -45,6 +92,7 @@ class ProbabilisticRiskEngine:
             serious_count = int((filtered_df['collision_severity'] == 2).sum()) if 'collision_severity' in filtered_df.columns else 0
             posterior_p_severe = float(severe_count / total_matched)
         else:
+            match_level = 'global_prior'
             severe_count = 0
             slight_count = 0
             fatal_count = 0
@@ -54,6 +102,7 @@ class ProbabilisticRiskEngine:
         risk_multiplier = float(posterior_p_severe / self.prior_p_severe) if self.prior_p_severe > 0 else 1.0
 
         return {
+            'match_level': match_level,
             'total_historical_collisions': total_matched,
             'severe_collisions_count': severe_count,
             'fatal_collisions_count': fatal_count,
@@ -62,7 +111,8 @@ class ProbabilisticRiskEngine:
             'historical_p_severe': float(round(posterior_p_severe, 4)),
             'historical_p_severe_percent': float(round(posterior_p_severe * 100, 2)),
             'overall_prior_p_severe': float(round(self.prior_p_severe, 4)),
-            'risk_multiplier': float(round(risk_multiplier, 2))
+            'risk_multiplier': float(round(risk_multiplier, 2)),
+            'bayesian_breakdown': self.get_factor_bayesian_breakdown(query_conditions),
         }
 
     def generate_prioritized_shortlist(self, top_k: int = 25) -> List[Dict[str, Any]]:

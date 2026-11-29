@@ -32,10 +32,9 @@ def main():
     models_dir = 'models_saved'
     preprocessor = joblib.load(os.path.join(models_dir, 'preprocessor.joblib'))
     lr_model = joblib.load(os.path.join(models_dir, 'logistic_regression.joblib'))
+    rf_model = joblib.load(os.path.join(models_dir, 'random_forest.joblib'))
     dt_model = joblib.load(os.path.join(models_dir, 'decision_tree.joblib'))
-    ada_model = joblib.load(os.path.join(models_dir, 'adaboost_classifier.joblib'))
-    bag_model = joblib.load(os.path.join(models_dir, 'bagging_classifier.joblib'))
-    nb_model = joblib.load(os.path.join(models_dir, 'naive_bayes.joblib'))
+    xgb_model = joblib.load(os.path.join(models_dir, 'xgboost.joblib'))
 
     num_scaler = preprocessor.named_transformers_['num']
     speed_mean = float(num_scaler.mean_[0])
@@ -75,14 +74,13 @@ def main():
     ).reset_index()
 
     # Batch transform and predict for all observed combinations
-    comb_input_df = agg[['road_type', 'junction_detail', 'weather_conditions', 'light_conditions', 'speed_limit']].copy()
+    comb_input_df = agg[['road_type', 'weather_conditions', 'light_conditions', 'junction_detail', 'speed_limit']].copy()
     proc_X = preprocessor.transform(comb_input_df)
 
     lr_probs = lr_model.predict_proba(proc_X)[:, 1]
-    ada_probs = ada_model.predict_proba(proc_X)[:, 1]
-    bag_probs = bag_model.predict_proba(proc_X)[:, 1]
+    rf_probs = rf_model.predict_proba(proc_X)[:, 1]
     dt_probs = dt_model.predict_proba(proc_X)[:, 1]
-    nb_probs = nb_model.predict_proba(proc_X)[:, 1]
+    xgb_probs = xgb_model.predict_proba(proc_X)[:, 1]
 
     evidence_map = {}
     predictions_map = {}
@@ -103,10 +101,9 @@ def main():
         }
         predictions_map[key] = {
             'logistic_regression': round(float(lr_probs[idx]), 4),
-            'adaboost_classifier': round(float(ada_probs[idx]), 4),
-            'bagging_classifier': round(float(bag_probs[idx]), 4),
+            'random_forest': round(float(rf_probs[idx]), 4),
             'decision_tree': round(float(dt_probs[idx]), 4),
-            'naive_bayes': round(float(nb_probs[idx]), 4)
+            'xgboost': round(float(xgb_probs[idx]), 4),
         }
 
     # Pre-aggregate fallback evidence
@@ -142,10 +139,9 @@ def main():
             'speed_limits': [20, 30, 40, 50, 60, 70],
             'models': [
                 {'id': 'logistic_regression', 'label': 'Logistic Regression (Balanced)'},
-                {'id': 'adaboost_classifier', 'label': 'AdaBoost Classifier'},
-                {'id': 'bagging_classifier', 'label': 'Bagging Classifier'},
+                {'id': 'random_forest', 'label': 'Random Forest (Balanced)'},
                 {'id': 'decision_tree', 'label': 'Decision Tree (Depth=8)'},
-                {'id': 'naive_bayes', 'label': 'Naive Bayes (GaussianNB)'}
+                {'id': 'xgboost', 'label': 'XGBoost Classifier (Imbalance-Weighted)'}
             ]
         },
         'prior_p_severe': prior_p,

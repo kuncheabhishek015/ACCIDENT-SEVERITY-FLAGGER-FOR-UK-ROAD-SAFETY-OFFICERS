@@ -43,21 +43,29 @@ def calculate_bootstrapped_ci(
 ) -> Tuple[Tuple[float, float], Tuple[float, float]]:
     """
     Computes 95% Bootstrapped Confidence Intervals for Precision@K and Recall@K
-    using percentile resampling.
+    using fast O(N) partition resampling.
     """
-    np.random.seed(42)
+    rng = np.random.default_rng(42)
     n = len(y_true)
+    if n == 0 or k <= 0:
+        return (0.0, 0.0), (0.0, 0.0)
+
     precisions = []
     recalls = []
+    actual_k = min(k, n)
 
     for _ in range(n_bootstraps):
-        indices = np.random.choice(n, size=n, replace=True)
+        indices = rng.integers(0, n, size=n)
         sample_y_true = y_true[indices]
         sample_y_probs = y_probs[indices]
-        
-        prec = calculate_precision_at_k(sample_y_true, sample_y_probs, k)
-        rec = calculate_recall_at_k(sample_y_true, sample_y_probs, k)
-        
+        total_severes = np.sum(sample_y_true)
+
+        top_k_indices = np.argpartition(sample_y_probs, -actual_k)[-actual_k:]
+        severe_in_k = np.sum(sample_y_true[top_k_indices])
+
+        prec = float(severe_in_k / actual_k)
+        rec = float(severe_in_k / total_severes) if total_severes > 0 else 0.0
+
         precisions.append(prec)
         recalls.append(rec)
 

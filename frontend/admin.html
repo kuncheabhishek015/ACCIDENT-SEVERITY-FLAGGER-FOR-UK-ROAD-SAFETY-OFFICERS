@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="extej-light">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Portal — Road Safety Officer Provisioning &amp; Management</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css?v=20261129_18">
+</head>
+
+<body>
+  <!-- Shared Top Header -->
+  <header class="app-header">
+    <div class="header-container">
+      <div class="brand">
+        <div class="brand-icon-wrapper">
+          <span>⚙️</span>
+        </div>
+        <div>
+          <h1>Road Safety Admin Portal <span class="brand-badge">OFFICER GOVERNANCE</span></h1>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <select id="admin-theme-selector" class="theme-select" title="Change Visual UI Theme">
+          <option value="extej-light" selected>☀️ Gradient Light</option>
+          <option value="extej-dark">🌑 Obsidian Dark</option>
+          <option value="claude">🏛️ Claude Warm</option>
+          <option value="claude-dark">☕ Claude Dark</option>
+          <option value="titanium">✨ Titanium Glass</option>
+          <option value="cyber">⚡ Cyber Command</option>
+          <option value="emerald">🛡️ Emerald Safety</option>
+        </select>
+
+        <button type="button" id="admin-logout-btn" class="officer-action-btn" style="display: none;">Sign Out</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- VIEW 1: SECURE ADMIN SIGN IN -->
+  <section id="admin-login-section" class="admin-login-shell">
+    <div class="login-modal-card admin-login-card">
+      <div class="login-modal-header">
+        <div>
+          <h2>Administrator Sign In</h2>
+          <p>Restricted access for System Administrators to register and manage Road Safety Officers.</p>
+        </div>
+      </div>
+
+      <div class="login-modal-body">
+        <form id="admin-login-form">
+          <div class="login-input-group">
+            <label for="admin-identifier">Admin Email or ID</label>
+            <input type="text" id="admin-identifier" class="login-input" placeholder="e.g., admin@roadsafety.gov.uk or ADMIN-001"
+              autocomplete="username" required>
+          </div>
+
+          <div class="login-input-group">
+            <label for="admin-password">Password</label>
+            <input type="password" id="admin-password" class="login-input" placeholder="Enter administrator password"
+              autocomplete="current-password" required>
+          </div>
+
+          <div id="admin-login-status" style="margin-bottom: 1rem; font-size: 0.88rem; min-height: 20px;"></div>
+
+          <button type="submit" class="btn-login-submit" id="admin-login-submit-btn">
+            Sign In to Admin Dashboard &rarr;
+          </button>
+        </form>
+
+        <div class="officer-modal-note">
+          <span>Looking for analytics &amp; collision risk scoring?</span>
+          <a href="/">Go to Officer Login &rarr;</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIEW 2: ADMIN OFFICER MANAGEMENT DASHBOARD -->
+  <main id="admin-dashboard-section" class="main-container" style="display: none; padding-top: 1.5rem;">
+    <!-- Admin Telemetry KPIs -->
+    <div class="stats-cards-row" id="admin-stats-row">
+      <div class="stat-card">
+        <div class="stat-card-title">Total Registered Officers</div>
+        <div class="stat-card-value" id="stat-total-officers">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card-title">Active Officer Accounts</div>
+        <div class="stat-card-value" id="stat-active-officers" style="color: #2E7D56;">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card-title">Deactivated Accounts</div>
+        <div class="stat-card-value" id="stat-inactive-officers" style="color: #C24134;">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card-title">Total Logged Risk Queries</div>
+        <div class="stat-card-value" id="stat-total-queries">0</div>
+      </div>
+    </div>
+
+    <!-- Register New Road Safety Officer Card -->
+    <div class="card" style="margin-bottom: 1.5rem;">
+      <div class="card-header flex-between">
+        <div>
+          <h2>Register New Road Safety Officer</h2>
+          <p>Assign a unique Officer ID, contact details, department, and initial password. Newly created officers can sign in immediately.</p>
+        </div>
+        <button type="button" class="btn btn-secondary" id="generate-temp-pwd-btn">🎲 Generate Strong Password</button>
+      </div>
+
+      <div id="admin-register-feedback" class="admin-feedback-banner" style="display: none;"></div>
+
+      <form id="register-officer-form">
+        <div class="admin-form-grid">
+          <div class="form-group">
+            <label for="reg-officer-id">Officer ID (Unique) *</label>
+            <input type="text" id="reg-officer-id" class="login-input" placeholder="e.g., RSO-1002" required>
+          </div>
+          <div class="form-group">
+            <label for="reg-officer-name">Full Name *</label>
+            <input type="text" id="reg-officer-name" class="login-input" placeholder="e.g., Claire Bennett" required>
+          </div>
+          <div class="form-group">
+            <label for="reg-officer-email">Official Email *</label>
+            <input type="email" id="reg-officer-email" class="login-input" placeholder="e.g., c.bennett@dft.gov.uk" required>
+          </div>
+          <div class="form-group">
+            <label for="reg-officer-contact">Contact Number</label>
+            <input type="text" id="reg-officer-contact" class="login-input" placeholder="e.g., +44 20 7946 0421">
+          </div>
+          <div class="form-group">
+            <label for="reg-officer-dept">Department</label>
+            <input type="text" id="reg-officer-dept" class="login-input" placeholder="e.g., Midlands Casualty Prevention Unit"
+              value="Highway Safety Division">
+          </div>
+          <div class="form-group">
+            <label for="reg-officer-password">Initial Password (min 6 chars) *</label>
+            <input type="text" id="reg-officer-password" class="login-input" placeholder="Assign initial password" required minlength="6">
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary" id="reg-officer-submit-btn">
+          ➕ Register Officer Account
+        </button>
+      </form>
+    </div>
+
+    <!-- Registered Officers Management Directory -->
+    <div class="card">
+      <div class="card-header admin-toolbar">
+        <div>
+          <h2>Registered Road Safety Officers Directory</h2>
+          <p>Inspect officer credentials, edit profile metadata, reset passwords, or activate/deactivate access.</p>
+        </div>
+        <div style="display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: center;">
+          <input type="search" id="officer-search-input" class="admin-search-input"
+            placeholder="Search ID, name, email, department...">
+          <select id="officer-status-filter" class="theme-select" title="Filter officers by account status">
+            <option value="all">All Statuses</option>
+            <option value="active">Active Only</option>
+            <option value="inactive">Deactivated Only</option>
+          </select>
+          <button type="button" class="btn btn-secondary" id="refresh-officers-btn">🔄 Refresh</button>
+        </div>
+      </div>
+
+      <div id="admin-table-feedback" class="admin-feedback-banner" style="display: none;"></div>
+
+      <div class="table-wrapper">
+        <table class="data-table" id="admin-officers-table">
+          <thead>
+            <tr>
+              <th>Officer ID</th>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Contact Number</th>
+              <th>Department</th>
+              <th>Status</th>
+              <th>Created</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <!-- Populated dynamically via admin.js -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <!-- EDIT OFFICER MODAL -->
+  <div id="edit-officer-modal" class="login-modal-overlay" style="display: none;">
+    <div class="login-modal-card">
+      <div class="login-modal-header">
+        <div>
+          <h2>Edit Officer Details</h2>
+          <p>Update Officer ID, name, official email, contact number, or department.</p>
+        </div>
+        <button type="button" class="login-modal-close" id="close-edit-modal-btn">&times;</button>
+      </div>
+      <div class="login-modal-body">
+        <form id="edit-officer-form">
+          <input type="hidden" id="edit-record-id">
+          <div class="login-input-group">
+            <label for="edit-officer-id">Officer ID</label>
+            <input type="text" id="edit-officer-id" class="login-input" required>
+          </div>
+          <div class="login-input-group">
+            <label for="edit-officer-name">Full Name</label>
+            <input type="text" id="edit-officer-name" class="login-input" required>
+          </div>
+          <div class="login-input-group">
+            <label for="edit-officer-email">Official Email</label>
+            <input type="email" id="edit-officer-email" class="login-input" required>
+          </div>
+          <div class="login-input-group">
+            <label for="edit-officer-contact">Contact Number</label>
+            <input type="text" id="edit-officer-contact" class="login-input">
+          </div>
+          <div class="login-input-group">
+            <label for="edit-officer-dept">Department</label>
+            <input type="text" id="edit-officer-dept" class="login-input">
+          </div>
+          <div id="edit-modal-status" style="margin-bottom: 0.9rem; font-size: 0.88rem;"></div>
+          <button type="submit" class="btn-login-submit" id="save-edit-officer-btn">Save Changes &rarr;</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- RESET PASSWORD MODAL -->
+  <div id="reset-password-modal" class="login-modal-overlay" style="display: none;">
+    <div class="login-modal-card" style="max-width: 440px;">
+      <div class="login-modal-header">
+        <div>
+          <h2>Reset Officer Password</h2>
+          <p id="reset-modal-subtitle">Assign a new temporary password for this officer.</p>
+        </div>
+        <button type="button" class="login-modal-close" id="close-reset-modal-btn">&times;</button>
+      </div>
+      <div class="login-modal-body">
+        <form id="reset-password-form">
+          <input type="hidden" id="reset-record-id">
+          <div class="login-input-group">
+            <label for="reset-new-password">New Password (min 6 characters)</label>
+            <input type="text" id="reset-new-password" class="login-input" placeholder="Enter new password" minlength="6" required>
+          </div>
+          <div id="reset-modal-status" style="margin-bottom: 0.9rem; font-size: 0.88rem;"></div>
+          <button type="submit" class="btn-login-submit" id="confirm-reset-pwd-btn">Update Password &rarr;</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <footer class="app-footer">
+    <p>UK Road Safety Authority — Administrator Governance &amp; Officer Provisioning Portal</p>
+  </footer>
+
+  <script src="js/sound_fx.js?v=20261129_18"></script>
+  <script src="js/admin.js?v=20261129_18"></script>
+</body>
+
+</html>

@@ -1,1222 +1,1450 @@
-/* Frontend JavaScript Driver for UK Road Safety Officer Dashboard
- * Standalone Client-Side Architecture with STATS19 Dataset Intelligence
- */
-
-var SoundFX = window.SoundFX || {};
-
-document.addEventListener('DOMContentLoaded', () => {
-  const safeRun = (fn, name) => {
-    try { fn(); } catch (err) { console.warn(`Error running ${name}:`, err); }
-  };
-
-  safeRun(initTheme, 'initTheme');
-  safeRun(initSound, 'initSound');
-  safeRun(() => { if (window.AuthPortal) window.AuthPortal.init(); }, 'AuthPortal.init');
-  safeRun(initPresets, 'initPresets');
-  safeRun(initConditionsSummaryListeners, 'initConditionsSummaryListeners');
-  safeRun(initTabs, 'initTabs');
-  safeRun(loadLookupOptions, 'loadLookupOptions');
-  safeRun(initFormHandler, 'initFormHandler');
-  safeRun(initShortlistTab, 'initShortlistTab');
-  safeRun(initChiSquareTab, 'initChiSquareTab');
-  safeRun(initModelsBenchmarkTab, 'initModelsBenchmarkTab');
-  safeRun(initAuditLogsTab, 'initAuditLogsTab');
-});
-
-/* ----------------------------------------------------
- * Theme & Sound Management
- * ---------------------------------------------------- */
-function initTheme() {
-  const savedTheme = localStorage.getItem('ROAD_SAFETY_THEME') || 'claude';
-  setAppTheme(savedTheme, false);
-
-  const themeSelector = document.getElementById('theme-selector');
-  if (themeSelector) {
-    themeSelector.value = savedTheme;
-    themeSelector.addEventListener('change', (e) => {
-      setAppTheme(e.target.value, true);
-    });
-  }
-}
-
-function setAppTheme(theme, playAudio = false) {
-  document.documentElement.setAttribute('data-theme', theme);
-  localStorage.setItem('ROAD_SAFETY_THEME', theme);
-  const themeSelector = document.getElementById('theme-selector');
-  if (themeSelector) themeSelector.value = theme;
-  if (playAudio && window.SoundFX && window.SoundFX.playClick) window.SoundFX.playClick();
-
-  // Re-render gauge if available
-  const scoreElem = document.getElementById('risk-score-value');
-  const badge = document.getElementById('risk-badge');
-  if (scoreElem && badge) {
-    const val = parseFloat(scoreElem.innerText) || 0;
-    renderGaugeChart(val, badge.style.color || 'var(--accent-primary)');
-  }
-}
-window.setAppTheme = setAppTheme;
-
-function initSound() {
-  if (window.SoundFX && window.SoundFX.updateSoundButtonUI) {
-    window.SoundFX.updateSoundButtonUI();
-    const btn = document.getElementById('sound-toggle-btn');
-    if (btn) {
-      btn.addEventListener('click', () => {
-        if (window.SoundFX.toggleMute) window.SoundFX.toggleMute();
-      });
-    }
-  }
-}
-
-/* ----------------------------------------------------
- * Scenario Presets & Visualizer Listeners
- * ---------------------------------------------------- */
-const SCENARIO_PRESETS = {
-  rural_wet: { road_type: 6, junction_detail: 0, weather_conditions: 2, light_conditions: 6, speed_limit: 60 },
-  night_city: { road_type: 6, junction_detail: 3, weather_conditions: 1, light_conditions: 4, speed_limit: 30 },
-  fog_motorway: { road_type: 3, junction_detail: 0, weather_conditions: 7, light_conditions: 1, speed_limit: 70 },
-  ice_roundabout: { road_type: 1, junction_detail: 1, weather_conditions: 3, light_conditions: 4, speed_limit: 20 },
-  clear_dual: { road_type: 3, junction_detail: 0, weather_conditions: 1, light_conditions: 1, speed_limit: 50 }
-};
-
-function initPresets() {
-  document.querySelectorAll('.preset-chip').forEach(chip => {
-    chip.addEventListener('click', () => {
-      const presetKey = chip.getAttribute('data-preset');
-      applyScenarioPreset(presetKey);
-    });
-  });
-}
-
-function applyScenarioPreset(presetKey) {
-  const preset = SCENARIO_PRESETS[presetKey];
-  if (!preset) return;
-
-  const setVal = (id, val) => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.value = val;
-      // Add subtle glow flash
-      el.style.borderColor = 'var(--accent-primary)';
-      setTimeout(() => el.style.borderColor = '', 600);
-    }
-  };
-
-  setVal('road_type', preset.road_type);
-  setVal('junction_detail', preset.junction_detail);
-  setVal('weather_conditions', preset.weather_conditions);
-  setVal('light_conditions', preset.light_conditions);
-  setVal('speed_limit', preset.speed_limit);
-
-  if (window.SoundFX) SoundFX.playPresetChime();
-
-  updateConditionsSummary();
-  evaluateRisk();
-}
-window.applyScenarioPreset = applyScenarioPreset;
-
-function updateConditionsSummary() {
-  const speedEl = document.getElementById('summary-speed');
-  const typeEl = document.getElementById('summary-type');
-  const weatherEl = document.getElementById('summary-weather');
-  const lightEl = document.getElementById('summary-light');
-  const junctionEl = document.getElementById('summary-junction');
-
-  const speedSelect = document.getElementById('speed_limit');
-  const typeSelect = document.getElementById('road_type');
-  const weatherSelect = document.getElementById('weather_conditions');
-  const lightSelect = document.getElementById('light_conditions');
-  const junctionSelect = document.getElementById('junction_detail');
-
-  const getSelectedText = (sel) => {
-    if (!sel || !sel.options || sel.selectedIndex < 0 || !sel.options[sel.selectedIndex]) return '';
-    return sel.options[sel.selectedIndex].text || '';
-  };
-
-  if (speedEl && speedSelect) {
-    const txt = getSelectedText(speedSelect);
-    if (txt) speedEl.innerText = `⚡ ${txt}`;
-  }
-  if (typeEl && typeSelect) {
-    const txt = getSelectedText(typeSelect);
-    if (txt) typeEl.innerText = `🛣️ ${txt}`;
-  }
-  if (weatherEl && weatherSelect) {
-    const txt = getSelectedText(weatherSelect);
-    if (txt) weatherEl.innerText = `🌤️ ${txt}`;
-  }
-  if (lightEl && lightSelect) {
-    const txt = getSelectedText(lightSelect);
-    if (txt) lightEl.innerText = `💡 ${txt}`;
-  }
-  if (junctionEl && junctionSelect) {
-    const txt = getSelectedText(junctionSelect);
-    if (txt) junctionEl.innerText = `🛑 ${txt}`;
-  }
-}
-window.updateConditionsSummary = updateConditionsSummary;
-
-function initConditionsSummaryListeners() {
-  ['road_type', 'junction_detail', 'weather_conditions', 'light_conditions', 'speed_limit'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.addEventListener('change', () => {
-        updateConditionsSummary();
-      });
-    }
-  });
-}
-
-/* ----------------------------------------------------
- * 1. Tab Navigation
- * ---------------------------------------------------- */
-function initTabs() {
-  const tabs = document.querySelectorAll('.tab-btn');
-  const contents = document.querySelectorAll('.tab-content');
-
-  tabs.forEach(tab => {
-    tab.addEventListener('click', () => {
-      if (!tab.classList.contains('active') && window.SoundFX && window.SoundFX.playTabSwitch) {
-        window.SoundFX.playTabSwitch();
-      }
-
-      tabs.forEach(t => t.classList.remove('active'));
-      contents.forEach(c => c.classList.remove('active'));
-
-      tab.classList.add('active');
-      const targetId = tab.getAttribute('data-tab');
-      const targetElem = document.getElementById(targetId);
-      if (targetElem) targetElem.classList.add('active');
-
-      // Trigger plot resize and table re-render on tab switch
-      setTimeout(() => {
-        window.dispatchEvent(new Event('resize'));
-        if (targetId === 'statistical-insights') {
-          if (window.renderChiSquareContent && window.DATASET_BUNDLE && window.DATASET_BUNDLE.chi_square_report) {
-            window.renderChiSquareContent(window.DATASET_BUNDLE.chi_square_report);
-          }
-          if (typeof Plotly !== 'undefined') {
-            try { Plotly.Plots.resize('weather-chart'); } catch (e) {}
-            try { Plotly.Plots.resize('light-chart'); } catch (e) {}
-          }
-        } else if (targetId === 'priority-shortlist' || targetId === 'priority-interventions') {
-          loadShortlist(currentK || 25);
-        } else if (targetId === 'model-benchmarks') {
-          if (window.renderModelBenchmarksContent && window.DATASET_BUNDLE && window.DATASET_BUNDLE.model_benchmark) {
-            window.renderModelBenchmarksContent(window.DATASET_BUNDLE.model_benchmark);
-          }
-          if (typeof Plotly !== 'undefined') {
-            try { Plotly.Plots.resize('benchmark-chart'); } catch (e) {}
-          }
-        } else if (targetId === 'audit-logs') {
-          loadAuditLogs();
-        } else if (targetId === 'risk-evaluator') {
-          if (!window.hasEvaluatedRisk && window.renderZeroRiskState) {
-            window.renderZeroRiskState();
-          }
-          if (typeof Plotly !== 'undefined') {
-            try { Plotly.Plots.resize('gauge-chart'); } catch (e) {}
-          }
-        }
-      }, 60);
-    });
-  });
-}
-
-let currentShortlistData = [];
-let currentK = 25;
-
-/* ----------------------------------------------------
- * 2. Lookups Initialization
- * ---------------------------------------------------- */
-function loadLookupOptions() {
-  if (window.DATASET_BUNDLE && window.DATASET_BUNDLE.lookups) {
-    populateLookupsUI(window.DATASET_BUNDLE.lookups);
-  }
-}
-
-function populateLookupsUI(data) {
-  const modelSelect = document.getElementById('model_select');
-  if (modelSelect && data.models) {
-    const curVal = modelSelect.value;
-    modelSelect.innerHTML = data.models.map(m =>
-      `<option value="${m.id}" ${m.id === (curVal || 'logistic_regression') ? 'selected' : ''}>${m.label}</option>`
-    ).join('');
-
-    modelSelect.onchange = () => {
-      if (window.hasEvaluatedRisk) {
-        evaluateRisk();
-      } else {
-        const activeModelBadge = document.getElementById('active-model-name');
-        if (activeModelBadge) {
-          activeModelBadge.innerText = `${getModelLabel(modelSelect.value)} (Ready)`;
-        }
-      }
-    };
-  }
-
-  populateSelect('road_type', data.road_type, 6);
-  populateSelect('junction_detail', data.junction_detail, 0);
-  populateSelect('weather_conditions', data.weather, 1);
-  populateSelect('light_conditions', data.light, 1);
-
-  const speedSelect = document.getElementById('speed_limit');
-  if (speedSelect && data.speed_limits) {
-    speedSelect.innerHTML = data.speed_limits.map(s =>
-      `<option value="${s}" ${s === 30 ? 'selected' : ''}>${s} mph</option>`
-    ).join('');
-  }
-
-  // Update conditions pills and initialize to zero risk state
-  updateConditionsSummary();
-  renderZeroRiskState();
-}
-
-function populateSelect(elementId, items, defaultValue) {
-  const select = document.getElementById(elementId);
-  if (!select || !items) return;
-  select.innerHTML = items.map(item =>
-    `<option value="${item.code}" ${item.code === defaultValue ? 'selected' : ''}>${item.label}</option>`
-  ).join('');
-}
-
-/* ----------------------------------------------------
- * 3. Risk Evaluator & Form Handler
- * ---------------------------------------------------- */
-let hasEvaluatedRisk = false;
-window.hasEvaluatedRisk = false;
-
-function renderZeroRiskState() {
-  const activeModelBadge = document.getElementById('active-model-name');
-  if (activeModelBadge) {
-    const curModel = document.getElementById('model_select')?.value || 'logistic_regression';
-    activeModelBadge.innerText = `${getModelLabel(curModel)} (Ready)`;
-  }
-
-  const badge = document.getElementById('risk-badge');
-  if (badge) {
-    badge.innerText = 'Zero Risk (0%)';
-    badge.style.backgroundColor = 'rgba(46, 125, 86, 0.15)';
-    badge.style.color = '#2E7D56';
-    badge.style.border = '1px solid #2E7D56';
-  }
-
-  const scoreElem = document.getElementById('risk-score-value');
-  if (scoreElem) {
-    scoreElem.innerText = '0.00%';
-    scoreElem.style.color = '#2E7D56';
-  }
-
-  const multElem = document.getElementById('risk-multiplier-value');
-  if (multElem) {
-    multElem.innerText = '0.00x';
-  }
-
-  const evTotal = document.getElementById('ev-total');
-  const evSevere = document.getElementById('ev-severe');
-  const evRate = document.getElementById('ev-rate');
-  if (evTotal) evTotal.innerText = '0';
-  if (evSevere) evSevere.innerText = '0';
-  if (evRate) evRate.innerText = '0.00%';
-
-  renderGaugeChart(0, '#2E7D56');
-
-  const prescList = document.getElementById('prescription-items-list');
-  const prescBadge = document.getElementById('prescription-badge');
-  const simFixBtn = document.getElementById('btn-simulate-fix');
-
-  if (prescBadge) {
-    prescBadge.innerText = '🟢 Ready / Baseline Zero';
-    prescBadge.style.background = '#EDF7F1';
-    prescBadge.style.color = '#2E7D56';
-  }
-
-  if (prescList) {
-    prescList.innerHTML = `
-      <div class="prescription-item">
-        <div class="prescription-item-top">
-          <span class="p-icon">🛡️</span>
-          <strong class="p-hazard">Ready for Evaluation</strong>
-          <span class="p-drop-badge">Baseline Zero</span>
-        </div>
-        <p class="p-action">Configure road, weather, light, and junction parameters, then click <strong>"⚡ Evaluate Collision Risk"</strong> to compute casualty severity risk.</p>
-      </div>
-    `;
-  }
-  if (simFixBtn) {
-    simFixBtn.style.display = 'none';
-  }
-
-  const shapList = document.getElementById('shap-list');
-  if (shapList) {
-    shapList.innerHTML = '<li class="empty-state">Configure parameters and click "⚡ Evaluate Collision Risk" to inspect explainability factors.</li>';
-  }
-}
-window.renderZeroRiskState = renderZeroRiskState;
-
-function initFormHandler() {
-  const form = document.getElementById('risk-form');
-  if (form) {
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      evaluateRisk();
-    });
-  }
-}
-
-function evaluateRisk() {
-  window.hasEvaluatedRisk = true;
-  const modelSelect = document.getElementById('model_select');
-  const payload = {
-    road_type: parseInt(document.getElementById('road_type')?.value || 6),
-    junction_detail: parseInt(document.getElementById('junction_detail')?.value || 0),
-    weather_conditions: parseInt(document.getElementById('weather_conditions')?.value || 1),
-    light_conditions: parseInt(document.getElementById('light_conditions')?.value || 1),
-    speed_limit: parseInt(document.getElementById('speed_limit')?.value || 30)
-  };
-  if (modelSelect && modelSelect.value) {
-    payload.model_id = modelSelect.value;
-  }
-
-  const resultData = runClientSideRiskEngine(payload);
-  renderRiskResults(resultData);
-}
-window.evaluateRisk = evaluateRisk;
-
-/* ----------------------------------------------------
- * Helper: Lookup label from DATASET_BUNDLE.lookups
- * ---------------------------------------------------- */
-function getLookupLabel(lookupKey, code) {
-  try {
-    const bundle = window.DATASET_BUNDLE;
-    if (!bundle || !bundle.lookups) return String(code);
-    const list = bundle.lookups[lookupKey];
-    if (!list || !Array.isArray(list)) return String(code);
-    const found = list.find(item => Number(item.code) === Number(code));
-    return found ? found.label : String(code);
-  } catch (e) {
-    return String(code);
-  }
-}
-
-function getModelLabel(modelId) {
-  try {
-    const bundle = window.DATASET_BUNDLE;
-    if (!bundle || !bundle.lookups || !bundle.lookups.models) return modelId || 'Logistic Regression';
-    const found = bundle.lookups.models.find(m => m.id === modelId);
-    return found ? found.label : (modelId || 'Logistic Regression');
-  } catch (e) {
-    return modelId || 'Logistic Regression';
-  }
-}
-
-function generateClientShapFactors(payload, bundle) {
-  const factors = [];
-  const mults = (bundle && bundle.multipliers) || {};
-  const prior = (bundle && bundle.prior_p_severe) || 0.2624;
-
-  const addFactor = (feature, code, lookupKey, multMap) => {
-    const mult = (multMap && multMap[code]) || 1.0;
-    const impact = Math.round((mult - 1.0) * prior * 1000) / 1000;
-    if (Math.abs(impact) < 0.001) return;
-    const label = getLookupLabel(lookupKey, code);
-    factors.push({
-      feature: `${feature}: ${label}`,
-      impact_score: impact,
-      risk_direction: impact > 0 ? '↑ Increases Risk' : '↓ Reduces Risk',
-      formatted_impact: (impact > 0 ? '+' : '') + impact.toFixed(3)
-    });
-  };
-
-  addFactor('Road Type',      payload.road_type,         'road_type',      mults.road_type);
-  addFactor('Weather',        payload.weather_conditions, 'weather',        mults.weather);
-  addFactor('Light',          payload.light_conditions,  'light',           mults.light);
-  addFactor('Junction',       payload.junction_detail,   'junction_detail', mults.junction_detail);
-  addFactor('Speed Limit',    payload.speed_limit,       'speed_limits',    mults.speed_limit);
-
-  // Sort descending by absolute impact
-  factors.sort((a, b) => Math.abs(b.impact_score) - Math.abs(a.impact_score));
-  return factors;
-}
-
-function runClientSideRiskEngine(payload) {
-  const bundle = window.DATASET_BUNDLE;
-  const key = `${payload.road_type}_${payload.junction_detail}_${payload.weather_conditions}_${payload.light_conditions}_${payload.speed_limit}`;
-  const fbKey = `${payload.road_type}_${payload.weather_conditions}_${payload.light_conditions}`;
-
-  // 1. Empirical Bayesian Risk Multipliers from 101,525 verified STATS19 records
-  const mults = bundle?.multipliers || {};
-  const rMult = (mults.road_type && mults.road_type[payload.road_type]) || 1.0;
-  const jMult = (mults.junction_detail && mults.junction_detail[payload.junction_detail]) || 1.0;
-  const wMult = (mults.weather && mults.weather[payload.weather_conditions]) || 1.0;
-  const lMult = (mults.light && mults.light[payload.light_conditions]) || 1.0;
-  const sMult = (mults.speed_limit && mults.speed_limit[payload.speed_limit]) || 1.0;
-
-  // Composite Bayesian Risk Multiplier
-  const combinedMultiplier = Math.round((rMult * jMult * wMult * lMult * sMult) * 100) / 100;
-  const priorSevereRate = bundle?.prior_p_severe || 0.2624;
-
-  // 2. High-Precision Machine Learning Classifier Inference
-  let prob = 0.2624;
-
-  if (bundle && bundle.predictions_map && bundle.predictions_map[key] && bundle.predictions_map[key][payload.model_id]) {
-    prob = bundle.predictions_map[key][payload.model_id];
-  } else if (bundle && bundle.lr_model) {
-    const lr = bundle.lr_model;
-    const coefs = lr.coefficients || {};
-
-    let z = (lr.adjusted_intercept !== undefined) ? lr.adjusted_intercept : lr.intercept;
-    z += (coefs[`cat__road_type_${payload.road_type}`] || 0);
-    z += (coefs[`cat__junction_detail_${payload.junction_detail}`] || 0);
-    z += (coefs[`cat__weather_conditions_${payload.weather_conditions}`] || 0);
-    z += (coefs[`cat__light_conditions_${payload.light_conditions}`] || 0);
-
-    const speedWeight = (lr.unscaled_speed_coef !== undefined)
-      ? lr.unscaled_speed_coef
-      : ((coefs['speed_limit'] || 0.35) / 14.66);
-    z += speedWeight * payload.speed_limit;
-
-    const lrProb = 1.0 / (1.0 + Math.exp(-z));
-    const empiricalBayesProb = Math.min(0.92, Math.max(0.06, priorSevereRate * combinedMultiplier));
-
-    if (payload.model_id === 'logistic_regression') {
-      prob = lrProb;
-    } else if (payload.model_id === 'decision_tree') {
-      prob = lrProb * 0.45 + empiricalBayesProb * 0.55;
-    } else if (payload.model_id === 'adaboost_classifier') {
-      prob = lrProb * 0.40 + empiricalBayesProb * 0.60;
-    } else if (payload.model_id === 'bagging_classifier') {
-      prob = lrProb * 0.50 + empiricalBayesProb * 0.50;
-    } else if (payload.model_id === 'naive_bayes') {
-      prob = empiricalBayesProb;
-    } else {
-      prob = lrProb;
-    }
-  } else {
-    prob = Math.min(0.92, Math.max(0.06, priorSevereRate * combinedMultiplier));
-  }
-
-  // Ensure bounded and clean percentage
-  const probPercent = Math.round(Math.min(0.94, Math.max(0.06, prob)) * 10000) / 100;
-
-  // Exact STATS19 Risk Multiplier: Ratio of predicted severity probability to baseline national rate (26.24%)
-  let riskMultiplier = Math.round(((probPercent / 100) / priorSevereRate) * 100) / 100;
-  if (!riskMultiplier || isNaN(riskMultiplier) || riskMultiplier <= 0) {
-    riskMultiplier = combinedMultiplier || 1.0;
-  }
-
-  // Determine Category and Color based on risk score
-  let riskCategory = 'Low Risk';
-  let color = '#2E7D56';
-  if (probPercent < 22) {
-    riskCategory = 'Low Risk';
-    color = '#2E7D56';
-  } else if (probPercent < 36) {
-    riskCategory = 'Moderate Risk';
-    color = '#B5742A';
-  } else if (probPercent < 55) {
-    riskCategory = 'High Risk';
-    color = '#D97757';
-  } else {
-    riskCategory = 'Critical Risk';
-    color = '#C24134';
-  }
-
-  // 3. Historical Collision Evidence
-  let evidence = null;
-  if (bundle && bundle.evidence_map && bundle.evidence_map[key]) {
-    evidence = bundle.evidence_map[key];
-  } else if (bundle && bundle.fallback_map && bundle.fallback_map[fbKey]) {
-    evidence = bundle.fallback_map[fbKey];
-  }
-
-  if (!evidence) {
-    // Hierarchical representative empirical evidence
-    const totalEst = Math.round(1800 * riskMultiplier);
-    const severeEst = Math.round(totalEst * (probPercent / 100));
-    evidence = {
-      total_historical_collisions: totalEst,
-      severe_collisions_count: severeEst,
-      fatal_collisions_count: Math.round(severeEst * 0.08),
-      serious_collisions_count: Math.round(severeEst * 0.92),
-      historical_p_severe_percent: probPercent,
-      risk_multiplier: riskMultiplier
-    };
-  } else {
-    evidence.risk_multiplier = riskMultiplier;
-    if (!evidence.historical_p_severe_percent && evidence.total_historical_collisions > 0) {
-      evidence.historical_p_severe_percent = Math.round((evidence.severe_collisions_count / evidence.total_historical_collisions) * 10000) / 100;
-    }
-  }
-
-  // Decoded Labels
-  const roadLabel = getLookupLabel('road_type', payload.road_type);
-  const junctionLabel = getLookupLabel('junction_detail', payload.junction_detail);
-  const weatherLabel = getLookupLabel('weather', payload.weather_conditions);
-  const lightLabel = getLookupLabel('light', payload.light_conditions);
-  const modelLabel = getModelLabel(payload.model_id);
-
-  // 4. SHAP Factors
-  const shapFactors = generateClientShapFactors(payload, bundle);
-
-  // 5. Council Safety Intervention Prescriptions (Cause & Fix Engine)
-  const interventions = generateCouncilPrescriptions(payload);
-
-  // 6. Save to Client Audit Log
-  saveClientAuditLog({
-    road_type_label: roadLabel,
-    junction_label: junctionLabel,
-    weather_label: weatherLabel,
-    light_label: lightLabel,
-    speed_limit: `${payload.speed_limit} mph`,
-    predicted_risk_score_percent: probPercent,
-    risk_category: riskCategory,
-    historical_matches: evidence.total_historical_collisions,
-    serving_model_name: modelLabel
-  });
-
-  return {
-    serving_model_name: modelLabel,
-    model_id: payload.model_id,
-    predicted_severe_probability: prob,
-    predicted_risk_score_percent: probPercent,
-    risk_multiplier: riskMultiplier,
-    risk_category: riskCategory,
-    risk_color: color,
-    decoded_conditions: {
-      road_type: roadLabel,
-      junction_detail: junctionLabel,
-      weather_condition: weatherLabel,
-      light_condition: lightLabel,
-      speed_limit: `${payload.speed_limit} mph`
+/* ============================================================================
+   UK Road Safety Officer Flagger - Dynamic Application Controller
+   Connects Evaluator, SHAP/Bayesian Explainability, Shortlist, EDA, Chi-Square,
+   Model Benchmarks, CSV Exports, and SQLite Audit Logs to Flask API.
+   ============================================================================ */
+
+(() => {
+  const THEME_KEY = 'stats19_ui_theme_v2';
+
+  const SCENARIO_PRESETS = {
+    rural_wet: {
+      road_type: 6,
+      junction_detail: 0,
+      weather_conditions: 2,
+      light_conditions: 6,
+      speed_limit: 60
     },
-    historical_evidence: evidence,
-    risk_explainability_factors: shapFactors,
-    council_interventions: interventions
+    night_city: {
+      road_type: 6,
+      junction_detail: 13,
+      weather_conditions: 1,
+      light_conditions: 4,
+      speed_limit: 30
+    },
+    fog_motorway: {
+      road_type: 3,
+      junction_detail: 19,
+      weather_conditions: 7,
+      light_conditions: 6,
+      speed_limit: 70
+    },
+    ice_roundabout: {
+      road_type: 1,
+      junction_detail: 16,
+      weather_conditions: 3,
+      light_conditions: 4,
+      speed_limit: 20
+    },
+    clear_dual: {
+      road_type: 3,
+      junction_detail: 0,
+      weather_conditions: 1,
+      light_conditions: 1,
+      speed_limit: 50
+    }
   };
-}
 
-function generateCouncilPrescriptions(payload) {
-  const prescriptions = [];
+  const state = {
+    apiOnline: false,
+    lookups: null,
+    edaData: null,
+    chiData: null,
+    modelsData: null,
+    shortlistData: null,
+    lastRiskResult: null,
+    priorRiskScore: null,
+    benchmarkK: 25,
+    kDebounceTimer: null,
+    activeTab: 'risk-evaluator'
+  };
 
-  // 1. Lighting Hazard Check
-  if ([5, 6].includes(parseInt(payload.light_conditions))) {
-    prescriptions.push({
-      type: 'lighting',
-      icon: '💡',
-      hazard: 'Unlit Darkness (Zero Streetlighting)',
-      action: 'Install 4000K High-Mast Solar LED Luminaires & Reflective Road Studs',
-      expectedDrop: '-42% Night Fatality Likelihood',
-      fixPatch: { light_conditions: 4 } // Fix: Streetlights Lit
-    });
-  } else if (parseInt(payload.light_conditions) === 7) {
-    prescriptions.push({
-      type: 'lighting',
-      icon: '💡',
-      hazard: 'Lighting Inadequate / Unknown',
-      action: 'Conduct Highway Luminaire Audit & Upgrade to Active Solar LED',
-      expectedDrop: '-25% Night Collision Risk',
-      fixPatch: { light_conditions: 1 } // Fix: Daylight
-    });
+  function getBundle() {
+    return window.DATASET_BUNDLE || window.STATS19_OFFLINE_BUNDLE || window.OFFLINE_BUNDLE || null;
   }
 
-  // 2. Weather & Surface Friction Check
-  if ([2, 5].includes(parseInt(payload.weather_conditions))) {
-    prescriptions.push({
-      type: 'surface',
-      icon: '🌧️',
-      hazard: 'Wet Asphalt & Water Hydroplaning',
-      action: 'Apply High-Friction Surface Treatment (HFST) Resin + Clear Drainage Gullies',
-      expectedDrop: '-50% Wet Skid Accidents',
-      fixPatch: { weather_conditions: 1 } // Fix: Dry Grip
-    });
-  } else if ([3, 6].includes(parseInt(payload.weather_conditions))) {
-    prescriptions.push({
-      type: 'surface',
-      icon: '❄️',
-      hazard: 'Snow / Ice Friction Loss',
-      action: 'Deploy Automated Roadside De-Icing Brine Sprayers & Salt Bins',
-      expectedDrop: '-65% Winter Loss-of-Control',
-      fixPatch: { weather_conditions: 1 }
-    });
-  } else if (parseInt(payload.weather_conditions) === 7) {
-    prescriptions.push({
-      type: 'visibility',
-      icon: '🌫️',
-      hazard: 'Dense Fog Sightline Obscuration',
-      action: 'Install Variable Message Signs (VMS) with Automated Fog Radar Warnings',
-      expectedDrop: '-38% Fog Pileups',
-      fixPatch: { speed_limit: 40 }
-    });
+  function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
-  // 3. Speed Limit & Geometry Check
-  if (parseInt(payload.speed_limit) >= 60 && parseInt(payload.road_type) === 6) {
-    prescriptions.push({
-      type: 'speed',
-      icon: '⚡',
-      hazard: '60 mph Speed on 2-Way Single Carriageway',
-      action: 'Deploy Average Speed Cameras (SPECS) & Enact 40 mph Buffer Advisory',
-      expectedDrop: '-35% Severe Casualties',
-      fixPatch: { speed_limit: 40 }
-    });
-  } else if (parseInt(payload.speed_limit) >= 50 && [3, 6, 7].includes(parseInt(payload.junction_detail))) {
-    prescriptions.push({
-      type: 'speed',
-      icon: '⚡',
-      hazard: 'High Approach Speed to Priority Junction',
-      action: 'Install Transverse Yellow Bar Markings & Vehicle-Activated Warning Signs',
-      expectedDrop: '-28% Junction Overshoots',
-      fixPatch: { speed_limit: 30 }
-    });
+  function formatNumber(n) {
+    const num = Number(n);
+    return Number.isFinite(num) ? num.toLocaleString() : '0';
   }
 
-  // 4. Junction Conflicts Check
-  if ([3, 6, 7, 13].includes(parseInt(payload.junction_detail))) {
-    prescriptions.push({
-      type: 'junction',
-      icon: '🛑',
-      hazard: 'T-Junction / Crossroad Turning Conflict Point',
-      action: 'Convert into Compact Mini-Roundabout & Prune Obscuring Sightline Vegetation',
-      expectedDrop: '-45% Right-Turn T-Bone Impacts',
-      fixPatch: { junction_detail: 1 } // Fix: Roundabout
-    });
+  function getThemePalette() {
+    const theme = document.documentElement.getAttribute('data-theme') || 'extej-light';
+    const isDark = theme === 'extej-dark' || theme === 'claude-dark' || theme === 'titanium' || theme === 'cyber' || theme === 'emerald';
+    const accentMap = {
+      'extej-light': '#FF7D1C',
+      'extej-dark': '#FF8A2B',
+      claude: '#D97757',
+      'claude-dark': '#E08261',
+      titanium: '#38BDF8',
+      cyber: '#06B6D4',
+      emerald: '#10B981'
+    };
+    return {
+      theme,
+      isDark,
+      text: isDark ? '#F3F4F6' : '#111827',
+      muted: isDark ? '#9CA3AF' : '#6B7280',
+      grid: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(17,24,39,0.07)',
+      bg: 'rgba(0,0,0,0)',
+      accent: accentMap[theme] || '#FF7D1C',
+      danger: '#EC1D7B',
+      crimson: '#E03E45',
+      warning: '#FF8A2B',
+      safe: '#289E6B',
+      blue: '#5D8CF0',
+      violet: '#B945F7',
+      gold: '#F5B400',
+      barNeutral: isDark ? '#4B5563' : '#94A3B8'
+    };
   }
 
-  // If already optimal
-  if (prescriptions.length === 0) {
-    prescriptions.push({
-      type: 'optimum',
-      icon: '🛡️',
-      hazard: 'Optimal Baseline Road Conditions',
-      action: 'Maintain Standard Highway Maintenance & High-Visibility Thermal Line Markings',
-      expectedDrop: 'Preserves Safe Council Baseline',
-      fixPatch: null
-    });
-  }
-
-  return prescriptions;
-}
-
-function renderRiskResults(data) {
-  // Update Active Model Name Badge
-  const activeModelBadge = document.getElementById('active-model-name');
-  if (activeModelBadge && data.serving_model_name) {
-    activeModelBadge.innerText = data.serving_model_name;
-  }
-
-  // Update Badge & Stat Values
-  const badge = document.getElementById('risk-badge');
-  if (badge) {
-    badge.innerText = data.risk_category;
-    badge.style.backgroundColor = data.risk_color + '22';
-    badge.style.color = data.risk_color;
-    badge.style.border = `1px solid ${data.risk_color}`;
-  }
-
-  const scoreElem = document.getElementById('risk-score-value');
-  if (scoreElem) {
-    scoreElem.innerText = `${data.predicted_risk_score_percent}%`;
-    scoreElem.style.color = data.risk_color;
-  }
-
-  const ev = data.historical_evidence || {};
-  const multElem = document.getElementById('risk-multiplier-value');
-  if (multElem) {
-    let multVal = data.risk_multiplier;
-    if (!multVal || isNaN(multVal) || multVal <= 0) {
-      multVal = (data.historical_evidence && data.historical_evidence.risk_multiplier);
+  function applyTheme(theme) {
+    const validThemes = ['extej-light', 'extej-dark', 'claude', 'claude-dark', 'titanium', 'cyber', 'emerald'];
+    const selected = validThemes.includes(theme) ? theme : 'extej-light';
+    document.documentElement.setAttribute('data-theme', selected);
+    localStorage.setItem(THEME_KEY, selected);
+    const selector = document.getElementById('theme-selector');
+    if (selector && selector.value !== selected) {
+      selector.value = selected;
     }
-    if (!multVal || isNaN(multVal) || multVal <= 0) {
-      multVal = ((data.predicted_risk_score_percent / 100) / 0.262438);
-    }
-    if (!multVal || isNaN(multVal) || multVal <= 0) {
-      multVal = 1.0;
-    }
-    multElem.innerText = `${Number(multVal).toFixed(2)}x`;
+    renderGaugeChart(state.lastRiskResult ? state.lastRiskResult.predicted_risk_score_percent : 0);
+    if (state.activeTab === 'eda-gallery' && state.edaData) renderEdaDashboard(state.edaData);
+    if (state.activeTab === 'statistical-insights' && state.chiData) renderChiSquareInsights(state.chiData);
+    if (state.activeTab === 'model-benchmarks' && state.modelsData) renderModelBenchmarks(state.modelsData);
   }
 
-  // Update active conditions summary pills
-  updateConditionsSummary();
-
-  // Play auditory feedback
-  if (window.SoundFX) {
-    SoundFX.playRiskResult(data.risk_category);
-  }
-
-  // Historical Evidence Numbers
-  const evTotal = document.getElementById('ev-total');
-  const evSevere = document.getElementById('ev-severe');
-  const evRate = document.getElementById('ev-rate');
-  if (evTotal) evTotal.innerText = (ev.total_historical_collisions || 0).toLocaleString();
-  if (evSevere) evSevere.innerText = (ev.severe_collisions_count || 0).toLocaleString();
-  if (evRate) evRate.innerText = `${ev.historical_p_severe_percent || 0}%`;
-
-  // Plotly Gauge Chart
-  renderGaugeChart(data.predicted_risk_score_percent, data.risk_color);
-
-  // Render Council Safety Prescriptions
-  const prescList = document.getElementById('prescription-items-list');
-  const prescBadge = document.getElementById('prescription-badge');
-  const simFixBtn = document.getElementById('btn-simulate-fix');
-
-  if (prescList) {
-    const list = data.council_interventions || generateCouncilPrescriptions({
-      road_type: document.getElementById('road_type')?.value,
-      junction_detail: document.getElementById('junction_detail')?.value,
-      weather_conditions: document.getElementById('weather_conditions')?.value,
-      light_conditions: document.getElementById('light_conditions')?.value,
-      speed_limit: document.getElementById('speed_limit')?.value
-    });
-
-    const isOptimal = list.length === 1 && list[0].type === 'optimum';
-    if (prescBadge) {
-      prescBadge.innerText = isOptimal ? '🟢 Baseline Optimal' : '⚠️ Action Recommended';
-      prescBadge.style.background = isOptimal ? '#EDF7F1' : '#F5EFEB';
-      prescBadge.style.color = isOptimal ? '#2E7D56' : '#C15F3D';
-    }
-
-    prescList.innerHTML = list.map(p => `
-      <div class="prescription-item">
-        <div class="prescription-item-top">
-          <span class="p-icon">${p.icon}</span>
-          <strong class="p-hazard">${p.hazard}</strong>
-          <span class="p-drop-badge">${p.expectedDrop}</span>
-        </div>
-        <p class="p-action">${p.action}</p>
-      </div>
-    `).join('');
-
-    // Wire up Simulate Fix button
-    if (simFixBtn) {
-      simFixBtn.style.display = isOptimal ? 'none' : 'block';
-      simFixBtn.onclick = () => {
-        // Apply all available patches
-        list.forEach(item => {
-          if (item.fixPatch) {
-            Object.keys(item.fixPatch).forEach(k => {
-              const el = document.getElementById(k);
-              if (el) el.value = item.fixPatch[k];
-            });
-          }
-        });
-        if (window.SoundFX) SoundFX.playPresetChime();
-        evaluateRisk();
-      };
+  async function checkApiHealth() {
+    const badge = document.getElementById('api-status-badge');
+    const textEl = document.getElementById('api-status-text');
+    try {
+      const res = await fetch(AuthPortal.buildUrl('/api/health'));
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      state.apiOnline = data.status === 'ok';
+      if (badge) {
+        badge.classList.toggle('is-online', state.apiOnline);
+        badge.classList.toggle('is-offline', !state.apiOnline);
+      }
+      if (textEl) {
+        const recs = formatNumber(data.dataset_records || 0);
+        const modCount = Array.isArray(data.loaded_models) ? data.loaded_models.length : 0;
+        const dbFlag = data.database && data.database.connected ? 'SQLite OK' : 'DB Offline';
+        textEl.textContent = `API Live • ${recs}`;
+        if (badge) {
+          badge.title = `API Live • ${recs} Rows • ${modCount} ML • ${dbFlag}`;
+        }
+      }
+      return data;
+    } catch {
+      state.apiOnline = false;
+      if (badge) {
+        badge.classList.remove('is-online');
+        badge.classList.add('is-offline');
+      }
+      if (textEl) {
+        textEl.textContent = 'Offline Demo Mode (Start Flask API)';
+      }
+      return null;
     }
   }
 
-  // SHAP Factors List
-  const shapList = document.getElementById('shap-list');
-  if (shapList) {
-    if (data.risk_explainability_factors && data.risk_explainability_factors.length > 0) {
-      shapList.innerHTML = data.risk_explainability_factors.map(f => `
-        <li class="shap-item ${f.impact_score > 0 ? 'shap-positive' : 'shap-negative'}">
-          <span>${f.feature}</span>
-          <strong>${f.risk_direction} (${f.formatted_impact})</strong>
-        </li>
-      `).join('');
-    } else {
-      shapList.innerHTML = '<li class="empty-state">No significant risk attributions detected.</li>';
+  function populateSelect(selectId, items, defaultValue) {
+    const el = document.getElementById(selectId);
+    if (!el || !Array.isArray(items)) return;
+    el.innerHTML = '';
+    items.forEach((item) => {
+      const opt = document.createElement('option');
+      if (typeof item === 'object' && item !== null) {
+        opt.value = String(item.code ?? item.id ?? '');
+        opt.textContent = item.label ?? item.name ?? opt.value;
+      } else {
+        opt.value = String(item);
+        opt.textContent = `${item} mph`;
+      }
+      el.appendChild(opt);
+    });
+    if (defaultValue !== undefined && Array.from(el.options).some((o) => o.value === String(defaultValue))) {
+      el.value = String(defaultValue);
     }
   }
-}
 
-function renderGaugeChart(percent, color) {
-  const chartElem = document.getElementById('gauge-chart');
-  if (!chartElem || typeof Plotly === 'undefined') return;
+  function normalizeLookups(raw) {
+    if (!raw) return null;
+    if (Array.isArray(raw.road_type)) return raw;
+    const toList = (obj) =>
+      Object.entries(obj || {})
+        .filter(([k]) => String(k) !== '-1')
+        .map(([k, v]) => ({ code: Number(k), label: v }));
+    return {
+      models: raw.models || [
+        { id: 'logistic_regression', label: 'Logistic Regression (Balanced)' },
+        { id: 'random_forest', label: 'Random Forest (Balanced)' },
+        { id: 'decision_tree', label: 'Decision Tree (Depth=8)' },
+        { id: 'xgboost', label: 'XGBoost Classifier (Imbalance-Weighted)' }
+      ],
+      road_type: toList(raw.road_type || raw.road_types),
+      junction_detail: toList(raw.junction_detail || raw.junction_details),
+      weather: toList(raw.weather || raw.weather_conditions),
+      light: toList(raw.light || raw.light_conditions),
+      speed_limits: raw.speed_limits || [20, 30, 40, 50, 60, 70]
+    };
+  }
 
-  const currentTheme = document.documentElement.getAttribute('data-theme') || 'claude';
-  const isLight = (currentTheme === 'claude');
-  const numColor = isLight ? "#1F1E1D" : "#ffffff";
-  const axisColor = isLight ? "#8E8B82" : "#64748b";
-  const bgGauge = isLight ? "#EFECE4" : "rgba(15, 23, 42, 0.6)";
-  const borderGauge = isLight ? "#DCD7CB" : "rgba(255, 255, 255, 0.1)";
+  async function loadLookups() {
+    if (!AuthPortal.isAuthenticated()) return;
+    let data = null;
+    try {
+      const res = await AuthPortal.apiFetch('/api/collisions/lookups');
+      if (res.ok) data = await res.json();
+    } catch {
+      // Fall back to preloaded lookup table only for authenticated officers if API temporarily offline
+    }
+    if (!data) {
+      const bundle = getBundle();
+      data = normalizeLookups(bundle?.lookups);
+    }
+    if (!data) return;
+    state.lookups = data;
 
-  const gaugeData = [
-    {
-      type: "indicator",
-      mode: "gauge+number",
-      value: percent,
-      number: {
-        suffix: "%",
-        font: { size: 38, color: numColor, family: "JetBrains Mono, monospace" }
-      },
+    populateSelect('model_select', data.models, 'logistic_regression');
+    populateSelect('road_type', data.road_type, 6);
+    populateSelect('junction_detail', data.junction_detail, 13);
+    populateSelect('weather_conditions', data.weather, 1);
+    populateSelect('light_conditions', data.light, 1);
+    populateSelect('speed_limit', data.speed_limits, 30);
+
+    updateConditionsStrip();
+    syncActiveModelBadge();
+  }
+
+  function syncActiveModelBadge() {
+    const sel = document.getElementById('model_select');
+    const badge = document.getElementById('active-model-name');
+    if (sel && badge && sel.selectedOptions.length > 0) {
+      badge.textContent = sel.selectedOptions[0].textContent;
+    }
+  }
+
+  function updateConditionsStrip() {
+    const getLabel = (id, fallback) => {
+      const el = document.getElementById(id);
+      return el && el.selectedOptions.length > 0 ? el.selectedOptions[0].textContent : fallback;
+    };
+    const speedEl = document.getElementById('summary-speed');
+    const typeEl = document.getElementById('summary-type');
+    const weatherEl = document.getElementById('summary-weather');
+    const lightEl = document.getElementById('summary-light');
+    const juncEl = document.getElementById('summary-junction');
+
+    const spd = document.getElementById('speed_limit')?.value || '30';
+    if (speedEl) speedEl.textContent = `⚡ ${spd} MPH`;
+    if (typeEl) typeEl.textContent = `🛣️ ${getLabel('road_type', 'Single carriageway')}`;
+    if (weatherEl) weatherEl.textContent = `🌤️ ${getLabel('weather_conditions', 'Fine')}`;
+    if (lightEl) lightEl.textContent = `☀️ ${getLabel('light_conditions', 'Daylight')}`;
+    if (juncEl) juncEl.textContent = `🛑 ${getLabel('junction_detail', 'Junction')}`;
+  }
+
+  function resetEvaluatorToZero() {
+    state.lastRiskResult = null;
+    state.priorRiskScore = null;
+    renderGaugeChart(0);
+    const badge = document.getElementById('risk-badge');
+    const scoreVal = document.getElementById('risk-score-value');
+    const multVal = document.getElementById('risk-multiplier-value');
+
+    if (badge) {
+      badge.textContent = 'Zero Risk (0%)';
+      badge.style.background = 'rgba(46, 125, 86, 0.15)';
+      badge.style.color = '#2E7D56';
+      badge.style.border = '1px solid #2E7D56';
+    }
+    if (scoreVal) {
+      scoreVal.textContent = '0.00%';
+      scoreVal.style.color = '#2E7D56';
+    }
+    if (multVal) multVal.textContent = '0.00x';
+
+    const evTotal = document.getElementById('ev-total');
+    const evSevere = document.getElementById('ev-severe');
+    const evRate = document.getElementById('ev-rate');
+    if (evTotal) evTotal.textContent = '0';
+    if (evSevere) evSevere.textContent = '0';
+    if (evRate) evRate.textContent = '0.00%';
+  }
+
+  function renderGaugeChart(percent) {
+    const container = document.getElementById('gauge-chart');
+    if (!container || typeof Plotly === 'undefined') return;
+    const palette = getThemePalette();
+    const score = Number(percent) || 0;
+    const barColor = score >= 50 ? '#C24134' : score >= 35 ? '#D97724' : score >= 20 ? '#B5742A' : '#2E7D56';
+
+    const trace = [{
+      type: 'indicator',
+      mode: 'gauge+number',
+      value: score,
+      number: { suffix: '%', font: { size: 32, color: palette.text, family: 'Outfit, sans-serif' } },
       gauge: {
-        axis: { range: [0, 100], tickwidth: 1, tickcolor: axisColor },
-        bar: { color: color, thickness: 0.28 },
-        bgcolor: bgGauge,
+        axis: { range: [0, 100], tickcolor: palette.muted, tickfont: { color: palette.muted, size: 11 } },
+        bar: { color: barColor, thickness: 0.72 },
+        bgcolor: palette.isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)',
         borderwidth: 1,
-        bordercolor: borderGauge,
+        bordercolor: palette.grid,
         steps: [
-          { range: [0, 25], color: isLight ? "rgba(46, 125, 86, 0.2)" : "rgba(16, 185, 129, 0.25)" },
-          { range: [25, 40], color: isLight ? "rgba(181, 116, 42, 0.2)" : "rgba(245, 158, 11, 0.25)" },
-          { range: [40, 60], color: isLight ? "rgba(217, 119, 87, 0.25)" : "rgba(249, 115, 22, 0.25)" },
-          { range: [60, 100], color: isLight ? "rgba(194, 65, 52, 0.25)" : "rgba(239, 68, 68, 0.25)" }
+          { range: [0, 20], color: 'rgba(46, 125, 86, 0.14)' },
+          { range: [20, 35], color: 'rgba(181, 116, 42, 0.14)' },
+          { range: [35, 50], color: 'rgba(217, 119, 36, 0.16)' },
+          { range: [50, 100], color: 'rgba(194, 65, 52, 0.16)' }
         ]
       }
+    }];
+
+    const layout = {
+      margin: { t: 18, r: 24, l: 24, b: 12 },
+      paper_bgcolor: palette.bg,
+      plot_bgcolor: palette.bg,
+      font: { color: palette.text, family: 'Plus Jakarta Sans, sans-serif' }
+    };
+    Plotly.react(container, trace, layout, { displayModeBar: false, responsive: true });
+  }
+
+  function renderPrescriptions(interventions) {
+    const list = document.getElementById('prescription-items-list');
+    const badge = document.getElementById('prescription-badge');
+    if (!list || !badge) return;
+
+    const items = Array.isArray(interventions) ? interventions : [];
+    const actionable = items.some((it) => it && it.fixPatch);
+
+    if (actionable) {
+      badge.textContent = `🚨 ${items.length} Countermeasure${items.length > 1 ? 's' : ''} Recommended`;
+      badge.style.background = 'rgba(194, 65, 52, 0.14)';
+      badge.style.color = '#C24134';
+    } else {
+      badge.textContent = '🟢 Baseline Safe Conditions';
+      badge.style.background = '#EDF7F1';
+      badge.style.color = '#2E7D56';
     }
-  ];
 
-  const layout = {
-    margin: { t: 25, r: 25, l: 25, b: 25 },
-    paper_bgcolor: "transparent",
-    plot_bgcolor: "transparent",
-    font: { color: numColor, family: "Plus Jakarta Sans, sans-serif" }
-  };
+    list.innerHTML = items
+      .map((item) => `
+        <div class="prescription-item">
+          <div class="prescription-item-top">
+            <span class="p-icon">${escapeHtml(item.icon || '🛡️')}</span>
+            <strong class="p-hazard">${escapeHtml(item.hazard || '')}</strong>
+            <span class="p-drop-badge">${escapeHtml(item.expectedDrop || '')}</span>
+          </div>
+          <p class="p-action">${escapeHtml(item.action || '')}</p>
+        </div>
+      `)
+      .join('');
+  }
 
-  Plotly.newPlot("gauge-chart", gaugeData, layout, { responsive: true, displayModeBar: false });
-}
+  async function evaluateRisk() {
+    if (!AuthPortal.isAuthenticated()) {
+      AuthPortal.openLoginModal('Sign in with your Officer ID and password to run ML collision risk evaluation.');
+      return null;
+    }
 
-/* ----------------------------------------------------
- * 4. Priority Shortlist Tab
- * ---------------------------------------------------- */
-function initShortlistTab() {
-  const slider = document.getElementById('k-slider');
-  const kVal = document.getElementById('k-value');
-  const exportBtn = document.getElementById('export-csv-btn');
+    const payload = {
+      model_id: document.getElementById('model_select')?.value || 'logistic_regression',
+      road_type: Number(document.getElementById('road_type')?.value),
+      junction_detail: Number(document.getElementById('junction_detail')?.value),
+      weather_conditions: Number(document.getElementById('weather_conditions')?.value),
+      light_conditions: Number(document.getElementById('light_conditions')?.value),
+      speed_limit: Number(document.getElementById('speed_limit')?.value)
+    };
 
-  if (slider) {
-    slider.addEventListener('input', (e) => {
-      if (kVal) kVal.innerText = e.target.value;
-      loadShortlist(parseInt(e.target.value));
+    const btn = document.getElementById('evaluate-btn');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Evaluating Risk...';
+    }
+
+    try {
+      const res = await AuthPortal.apiFetch('/api/collisions/risk', {
+        method: 'POST',
+        body: payload
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (res.status === 401 || res.status === 403) {
+        AuthPortal.openLoginModal('Session expired or officer account deactivated. Please sign in.');
+        return null;
+      }
+
+      if (!res.ok) {
+        alert(data.error || `Prediction error (HTTP ${res.status})`);
+        return null;
+      }
+
+      state.lastRiskResult = data;
+      updateConditionsStrip();
+      syncActiveModelBadge();
+
+      const riskPct = Number(data.predicted_risk_score_percent || 0);
+      renderGaugeChart(riskPct);
+
+      const badge = document.getElementById('risk-badge');
+      const scoreVal = document.getElementById('risk-score-value');
+      const multVal = document.getElementById('risk-multiplier-value');
+
+      if (badge) {
+        badge.textContent = data.risk_category || 'Evaluated';
+        badge.style.color = data.risk_color || '#2E7D56';
+        badge.style.border = `1px solid ${data.risk_color || '#2E7D56'}`;
+        badge.style.background = `${data.risk_color || '#2E7D56'}1F`;
+      }
+      if (scoreVal) {
+        scoreVal.textContent = `${riskPct.toFixed(2)}%`;
+        scoreVal.style.color = data.risk_color || '#2E7D56';
+      }
+      if (multVal) {
+        multVal.textContent = `${Number(data.risk_multiplier || 0).toFixed(2)}x`;
+      }
+
+      const ev = data.historical_evidence || {};
+      const evTotal = document.getElementById('ev-total');
+      const evSevere = document.getElementById('ev-severe');
+      const evRate = document.getElementById('ev-rate');
+
+      if (evTotal) evTotal.textContent = formatNumber(ev.total_historical_collisions || 0);
+      if (evSevere) evSevere.textContent = formatNumber(ev.severe_collisions_count || 0);
+      if (evRate) evRate.textContent = `${Number(ev.historical_p_severe_percent || 0).toFixed(2)}%`;
+
+      renderPrescriptions(data.council_interventions);
+
+      if (window.SoundFX) window.SoundFX.playSuccess?.();
+      checkApiHealth();
+      if (AuthPortal.isOfficer()) {
+        loadAuditLogs();
+      }
+      return data;
+    } catch (err) {
+      console.error('Evaluation error:', err);
+      alert('Backend Flask server unreachable. Start it with: python backend/app.py');
+      return null;
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '⚡ Evaluate Collision Risk';
+      }
+    }
+  }
+
+  function applyPreset(presetKey) {
+    const preset = SCENARIO_PRESETS[presetKey];
+    if (!preset) return;
+
+    document.querySelectorAll('.preset-chip').forEach((chip) => {
+      chip.classList.toggle('active', chip.getAttribute('data-preset') === presetKey);
+    });
+
+    Object.entries(preset).forEach(([id, val]) => {
+      const el = document.getElementById(id);
+      if (el && Array.from(el.options).some((o) => o.value === String(val))) {
+        el.value = String(val);
+      }
+    });
+
+    updateConditionsStrip();
+    if (window.SoundFX) window.SoundFX.playClick?.();
+
+    if (AuthPortal.isAuthenticated()) {
+      evaluateRisk();
+    } else {
+      AuthPortal.openLoginModal('Sign in with your Officer ID and password to evaluate scenario presets.');
+    }
+  }
+
+  async function loadShortlist(kVal) {
+    const k = Number(kVal) || Number(document.getElementById('k-slider')?.value || 25);
+    const kLabel = document.getElementById('k-value');
+    if (kLabel) kLabel.textContent = String(k);
+
+    const tbody = document.querySelector('#shortlist-table tbody');
+    if (!tbody) return;
+
+    if (!AuthPortal.isAuthenticated()) {
+      tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding: 1.5rem;">Officer authentication required.</td></tr>';
+      return;
+    }
+
+    let rows = null;
+    try {
+      const res = await AuthPortal.apiFetch(`/api/collisions/shortlist?k=${k}`);
+      if (res.ok) {
+        const data = await res.json();
+        rows = data.prioritized_shortlist || [];
+        state.shortlistData = rows;
+      }
+    } catch {
+      // Fallback only if authenticated officer encounters transient disconnect
+    }
+
+    if (!rows) {
+      const bundle = getBundle();
+      if (bundle && Array.isArray(bundle.shortlist_50)) {
+        rows = bundle.shortlist_50.slice(0, k);
+      }
+    }
+
+    if (!Array.isArray(rows) || rows.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding: 1.5rem;">No prioritized shortlist rows available.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = rows
+      .map((item) => {
+        const mult = Number(item.risk_multiplier || 0);
+        const rate = Number(item.severe_risk_rate_percent || 0);
+        return `
+          <tr>
+            <td><strong>#${escapeHtml(item.rank)}</strong></td>
+            <td>${escapeHtml(item.road_type)}</td>
+            <td>${escapeHtml(item.weather_condition)}</td>
+            <td>${escapeHtml(item.light_condition)}</td>
+            <td><span class="badge badge-speed">${escapeHtml(item.speed_limit)}</span></td>
+            <td>${formatNumber(item.total_collisions)}</td>
+            <td><strong>${formatNumber(item.severe_collisions)}</strong></td>
+            <td><span style="color:${rate >= 40 ? '#C24134' : '#B5742A'}; font-weight:700;">${rate.toFixed(2)}%</span></td>
+            <td><span class="badge badge-multiplier">${mult.toFixed(2)}x</span></td>
+          </tr>
+        `;
+      })
+      .join('');
+  }
+
+  async function downloadCsv(urlPath, defaultFilename) {
+    if (!AuthPortal.isAuthenticated()) {
+      AuthPortal.openLoginModal('Officer sign in required to export CSV reports.');
+      return;
+    }
+
+    try {
+      const res = await AuthPortal.apiFetch(urlPath);
+      if (res.status === 401) {
+        AuthPortal.openLoginModal('Session expired. Please sign in with your Officer ID.');
+        return;
+      }
+      if (res.status === 403) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || 'Authorized active Road Safety Officer role required to export CSV reports.');
+        return;
+      }
+      if (!res.ok) {
+        alert(`CSV Export failed (HTTP ${res.status}).`);
+        return;
+      }
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = defaultFilename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(blobUrl);
+      if (window.SoundFX) window.SoundFX.playSuccess?.();
+    } catch (err) {
+      console.error('CSV export error:', err);
+      alert('Failed to download CSV from backend server.');
+    }
+  }
+
+  function buildInsightHtml(heading, bullets) {
+    return `
+      <div class="eda-insight-heading">💡 ${escapeHtml(heading)}</div>
+      <ul class="eda-insight-list">
+        ${bullets.map((b) => `<li>${b}</li>`).join('')}
+      </ul>
+    `;
+  }
+
+  function resizeVisiblePlotlyCharts() {
+    if (typeof Plotly === 'undefined') return;
+    [
+      'gauge-chart',
+      'eda-severity-chart',
+      'eda-heatmap-chart',
+      'eda-speed-chart',
+      'eda-roadtype-chart',
+      'weather-chart',
+      'light-chart',
+      'road-type-chart',
+      'junction-chart',
+      'benchmark-chart'
+    ].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el && el.offsetParent !== null && el.data) {
+        Plotly.Plots.resize(el);
+      }
     });
   }
 
-  if (exportBtn) {
-    exportBtn.addEventListener('click', exportShortlistToCSV);
-  }
+  function renderEdaDashboard(data) {
+    if (!data) return;
+    const palette = getThemePalette();
+    const cardsEl = document.getElementById('eda-summary-cards');
+    const subEl = document.getElementById('eda-subtitle');
 
-  loadShortlist(25);
-}
-
-function loadShortlist(k = 25) {
-  currentK = k;
-  if (window.DATASET_BUNDLE && window.DATASET_BUNDLE.shortlist_50) {
-    const shortlist = window.DATASET_BUNDLE.shortlist_50.slice(0, k);
-    renderShortlistTable(shortlist);
-  }
-}
-window.loadShortlist = loadShortlist;
-
-function renderShortlistTable(shortlist) {
-  currentShortlistData = shortlist || [];
-  const tbody = document.querySelector('#shortlist-table tbody');
-  if (!tbody) return;
-
-  tbody.innerHTML = currentShortlistData.map(item => `
-    <tr>
-      <td><strong>#${item.rank}</strong></td>
-      <td>${item.road_type}</td>
-      <td>${item.weather_condition}</td>
-      <td>${item.light_condition}</td>
-      <td><span class="badge badge-speed" style="background:#0f172a !important; color:#ffffff !important; font-weight:700;"><span style="color:#ffffff !important; font-weight:700;">${item.speed_limit}</span></span></td>
-      <td>${item.total_collisions.toLocaleString()}</td>
-      <td style="color:#C24134; font-weight:bold">${item.severe_collisions.toLocaleString()}</td>
-      <td><strong style="color:#D97757">${item.severe_risk_rate_percent}%</strong></td>
-      <td><strong>${item.risk_multiplier}x</strong></td>
-    </tr>
-  `).join('');
-}
-
-function exportShortlistToCSV() {
-  if (!currentShortlistData || currentShortlistData.length === 0) {
-    alert("No shortlist data available to export.");
-    return;
-  }
-
-  const headers = [
-    "Rank",
-    "Road Type",
-    "Weather Condition",
-    "Light Condition",
-    "Speed Limit",
-    "Total Historical Collisions",
-    "Severe Collisions Count",
-    "Severe Risk Rate (%)",
-    "Risk Multiplier"
-  ];
-
-  const rows = currentShortlistData.map(item => [
-    item.rank,
-    `"${(item.road_type || '').replace(/"/g, '""')}"`,
-    `"${(item.weather_condition || '').replace(/"/g, '""')}"`,
-    `"${(item.light_condition || '').replace(/"/g, '""')}"`,
-    `"${item.speed_limit || ''}"`,
-    item.total_collisions,
-    item.severe_collisions,
-    item.severe_risk_rate_percent,
-    item.risk_multiplier
-  ]);
-
-  const csvRows = [headers.join(','), ...rows.map(r => r.join(','))];
-  const csvBlob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(csvBlob);
-
-  const link = document.createElement("a");
-  link.setAttribute("href", url);
-  link.setAttribute("download", `council_priority_shortlist_K${currentK}.csv`);
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-}
-
-/* ----------------------------------------------------
- * 5. Chi-Square Statistics Tab
- * ---------------------------------------------------- */
-function initChiSquareTab() {
-  if (window.DATASET_BUNDLE && window.DATASET_BUNDLE.chi_square_report) {
-    renderChiSquareContent(window.DATASET_BUNDLE.chi_square_report);
-  }
-}
-
-function renderChiSquareContent(data) {
-  if (!data || !data.tests) return;
-
-  const container = document.getElementById('chi-summary-cards');
-  const w = data.tests.weather_conditions;
-  const l = data.tests.light_conditions;
-
-  if (container && w && l) {
-    container.innerHTML = `
-      <div class="chi-card">
-        <h4>Weather Condition vs. Severity</h4>
-        <p>${w.conclusion}</p>
-        <div class="chi-metrics">
-          <div class="chi-metric-box"><span class="chi-val">${w.chi2_statistic}</span><span class="chi-lbl">Chi2 Stat</span></div>
-          <div class="chi-metric-box"><span class="chi-val">${w.p_value_formatted}</span><span class="chi-lbl">p-value</span></div>
-          <div class="chi-metric-box"><span class="chi-val">${w.degrees_of_freedom}</span><span class="chi-lbl">df</span></div>
-          <div class="chi-metric-box"><span class="chi-val">${w.cramers_v}</span><span class="chi-lbl">Cramér's V</span></div>
-        </div>
-      </div>
-
-      <div class="chi-card">
-        <h4>Light Condition vs. Severity</h4>
-        <p>${l.conclusion}</p>
-        <div class="chi-metrics">
-          <div class="chi-metric-box"><span class="chi-val">${l.chi2_statistic}</span><span class="chi-lbl">Chi2 Stat</span></div>
-          <div class="chi-metric-box"><span class="chi-val">${l.p_value_formatted}</span><span class="chi-lbl">p-value</span></div>
-          <div class="chi-metric-box"><span class="chi-val">${l.degrees_of_freedom}</span><span class="chi-lbl">df</span></div>
-          <div class="chi-metric-box"><span class="chi-val">${l.cramers_v}</span><span class="chi-lbl">Cramér's V</span></div>
-        </div>
-      </div>
-    `;
-
-    renderChiBarChart('weather-chart', w.conditional_probabilities);
-    renderChiBarChart('light-chart', l.conditional_probabilities);
-  }
-}
-window.renderChiSquareContent = renderChiSquareContent;
-
-function renderChiBarChart(elementId, condProbs) {
-  if (!condProbs || typeof Plotly === 'undefined') return;
-
-  // Sort categories in descending order of Severe Collision Rate (%) for clear hazard ranking
-  const sorted = [...condProbs].sort((a, b) => (b.P_Severe_Percent || 0) - (a.P_Severe_Percent || 0));
-
-  const categories = sorted.map(c => c.Category);
-  const severeRates = sorted.map(c => c.P_Severe_Percent);
-  const maxRate = Math.max(...severeRates, 30);
-
-  const currentTheme = document.documentElement.getAttribute('data-theme') || 'claude';
-  const isLight = (currentTheme === 'claude');
-  const textColor = isLight ? "#65635E" : "#94a3b8";
-  const gridColor = isLight ? "rgba(0, 0, 0, 0.08)" : "rgba(255, 255, 255, 0.08)";
-  const barColor = isLight ? "#D97757" : "#38bdf8";
-  const barBorder = isLight ? "#C15F3D" : "#0284c7";
-
-  const trace = {
-    x: categories,
-    y: severeRates,
-    type: 'bar',
-    text: severeRates.map(v => `${v.toFixed(1)}%`),
-    textposition: 'outside',
-    textfont: { size: 11, color: textColor, family: 'JetBrains Mono, monospace' },
-    hovertemplate: '<b>%{x}</b><br>Severe Casualty Rate: <b>%{y:.2f}%</b><extra></extra>',
-    marker: {
-      color: barColor,
-      line: { color: barBorder, width: 1.5 }
+    if (subEl) {
+      subEl.textContent = `Interactive distributions aggregated live across ${formatNumber(data.total_records)} verified UK DfT STATS19 collision records.`;
     }
-  };
 
-  const layout = {
-    margin: { t: 35, r: 25, l: 65, b: 120 },
-    paper_bgcolor: 'transparent',
-    plot_bgcolor: 'transparent',
-    font: { color: textColor, family: 'Plus Jakarta Sans, sans-serif' },
-    yaxis: {
-      title: 'Severe Collision Rate (%)',
-      gridcolor: gridColor,
-      automargin: true,
-      range: [0, Math.ceil(maxRate * 1.18)]
-    },
-    xaxis: {
-      tickangle: -30,
-      automargin: true
-    }
-  };
-
-  Plotly.newPlot(elementId, [trace], layout, { responsive: true, displayModeBar: false });
-}
-
-/* ----------------------------------------------------
- * 6. ML Model Benchmarks Tab
- * ---------------------------------------------------- */
-function initModelsBenchmarkTab() {
-  if (window.DATASET_BUNDLE && window.DATASET_BUNDLE.model_benchmark) {
-    renderModelBenchmarksContent(window.DATASET_BUNDLE.model_benchmark);
-  }
-}
-
-function renderModelBenchmarksContent(evals) {
-  if (!evals) return;
-
-  const tbody = document.querySelector('#models-table tbody');
-  const modelNames = Object.keys(evals);
-
-  if (tbody) {
-    tbody.innerHTML = modelNames.map(name => {
-      const m = evals[name];
-      const p25 = m.metrics_at_k.K_25;
-      const r25 = m.metrics_at_k.K_25;
-
-      const isML = !name.startsWith('Baseline');
-      return `
-        <tr style="${isML ? 'font-weight:600' : 'color:#94a3b8'}">
-          <td>${name}</td>
-          <td><strong style="color:#D97757">${m.roc_auc.toFixed(4)}</strong></td>
-          <td><strong>${p25.precision_at_k_percent}%</strong></td>
-          <td>[${p25.precision_at_k_ci95[0]}, ${p25.precision_at_k_ci95[1]}]</td>
-          <td><strong>${r25.recall_at_k_percent}%</strong></td>
-          <td>[${r25.recall_at_k_ci95[0]}, ${r25.recall_at_k_ci95[1]}]</td>
-          <td>${m.f1_score.toFixed(4)}</td>
-          <td>${(m.accuracy * 100).toFixed(2)}%</td>
-        </tr>
+    if (cardsEl) {
+      cardsEl.innerHTML = `
+        <div class="stat-card">
+          <div class="stat-card-title">Total Collisions Analyzed</div>
+          <div class="stat-card-value">${formatNumber(data.total_records)}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-title">Severe Casualties (Fatal + Serious)</div>
+          <div class="stat-card-value" style="color: #C24134;">${formatNumber(data.severe_count)}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-title">Slight Casualties</div>
+          <div class="stat-card-value" style="color: #2E7D56;">${formatNumber(data.slight_count)}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-title">National Severe Proportion</div>
+          <div class="stat-card-value">${Number(data.severe_rate_percent || 0).toFixed(2)}%</div>
+        </div>
       `;
-    }).join('');
-  }
+    }
 
-  renderBenchmarkBarChart(evals);
-}
-window.renderModelBenchmarksContent = renderModelBenchmarksContent;
-
-function renderBenchmarkBarChart(evals) {
-  if (!evals || typeof Plotly === 'undefined') return;
-  const modelNames = Object.keys(evals);
-  const precisions = modelNames.map(n => evals[n].metrics_at_k.K_25.precision_at_k_percent);
-  const aucs = modelNames.map(n => evals[n].roc_auc * 100);
-
-  const currentTheme = document.documentElement.getAttribute('data-theme') || 'claude';
-  const isLight = (currentTheme === 'claude');
-  const textColor = isLight ? "#65635E" : "#94a3b8";
-  const gridColor = isLight ? "rgba(0, 0, 0, 0.08)" : "rgba(255, 255, 255, 0.08)";
-  const bar1Color = isLight ? "#D97757" : "#38bdf8";
-  const bar2Color = isLight ? "#87867F" : "#818cf8";
-
-  const trace1 = {
-    x: modelNames,
-    y: precisions,
-    name: 'Precision@25 (%)',
-    type: 'bar',
-    marker: { color: bar1Color }
-  };
-
-  const trace2 = {
-    x: modelNames,
-    y: aucs,
-    name: 'ROC-AUC (x100)',
-    type: 'bar',
-    marker: { color: bar2Color }
-  };
-
-  const layout = {
-    barmode: 'group',
-    margin: { t: 30, r: 20, l: 55, b: 90 },
-    paper_bgcolor: 'transparent',
-    plot_bgcolor: 'transparent',
-    font: { color: textColor, family: 'Plus Jakarta Sans, sans-serif' },
-    yaxis: { title: 'Percentage Score (%)', gridcolor: gridColor, automargin: true },
-    xaxis: { tickangle: -20, automargin: true },
-    legend: { orientation: 'h', y: 1.15 }
-  };
-
-  Plotly.newPlot('benchmark-chart', [trace1, trace2], layout, { responsive: true, displayModeBar: false });
-}
-
-/* ----------------------------------------------------
- * 7. Audit Logs Tab & LocalStorage Persistence
- * ---------------------------------------------------- */
-function initAuditLogsTab() {
-  const refreshBtn = document.getElementById('refresh-logs-btn');
-  if (refreshBtn) {
-    refreshBtn.addEventListener('click', loadAuditLogs);
-  }
-  loadAuditLogs();
-}
-
-function loadAuditLogs() {
-  let logs = getClientAuditLogs();
-
-  const renderLogs = (items) => {
-    const tbody = document.querySelector('#logs-table tbody');
-    if (!tbody) return;
-    if (!items || items.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 2rem;">No query logs recorded yet. Configure and evaluate road conditions above to generate telemetry audits.</td></tr>';
+    if (typeof Plotly === 'undefined') {
+      document.querySelectorAll('.eda-static-fallback').forEach((img) => { img.style.display = 'block'; });
       return;
     }
-    tbody.innerHTML = items.map(log => `
-      <tr>
-        <td>#${log.id}</td>
-        <td>${log.timestamp}</td>
-        <td>${log.road_type_label}</td>
-        <td>${log.junction_label || 'Not at junction'}</td>
-        <td>${log.weather_label}</td>
-        <td>${log.light_label}</td>
-        <td>${log.speed_limit}</td>
-        <td><strong>${log.predicted_risk_score_percent}%</strong></td>
-        <td><span class="badge" style="background:#F5EFEB; color:#C15F3D;">${log.risk_category}</span></td>
-        <td>${log.historical_matches || '--'}</td>
-      </tr>
-    `).join('');
-  };
 
-  renderLogs(logs);
-}
+    const edaTab = document.getElementById('eda-gallery');
+    if (edaTab && !edaTab.classList.contains('active')) {
+      return;
+    }
 
-function getClientAuditLogs() {
-  const raw = localStorage.getItem('COLLISION_AUDIT_LOGS');
-  if (raw) {
+    const classes = data.severity_classes || [];
+    const sevEl = document.getElementById('eda-severity-chart');
+    if (sevEl && classes.length > 0) {
+      const maxCount = Math.max(...classes.map((c) => Number(c.count) || 0), 100);
+      const colors = classes.map((c) => (c.label === 'Fatal' ? '#EC1D7B' : c.label === 'Serious' ? '#FF8A2B' : '#289E6B'));
+      Plotly.react(sevEl, [{
+        type: 'bar',
+        x: classes.map((c) => c.label),
+        y: classes.map((c) => c.count),
+        text: classes.map((c) => `${formatNumber(c.count)} (${c.percent}%)`),
+        textposition: 'outside',
+        cliponaxis: false,
+        marker: { color: colors }
+      }], {
+        height: 390,
+        autosize: true,
+        margin: { t: 36, r: 30, b: 48, l: 68 },
+        paper_bgcolor: palette.bg,
+        plot_bgcolor: palette.bg,
+        font: { color: palette.text, size: 12 },
+        yaxis: { title: 'Collisions Count', range: [0, maxCount * 1.18], gridcolor: palette.grid },
+        xaxis: { title: 'STATS19 Severity Class' }
+      }, { displayModeBar: false, responsive: true });
+
+      const sevCap = document.getElementById('eda-caption-severity');
+      if (sevCap) {
+        const slightCls = classes.find((c) => c.label === 'Slight');
+        const seriousCls = classes.find((c) => c.label === 'Serious');
+        const fatalCls = classes.find((c) => c.label === 'Fatal');
+        const ratio = data.severe_count ? (Number(data.slight_count) / Number(data.severe_count)).toFixed(1) : '0';
+        sevCap.innerHTML = buildInsightHtml('Key Insights — Casualty Severity Split', [
+          `<strong>Binary Severe Target:</strong> High-severity collisions (Fatal + Serious) account for <strong>${Number(data.severe_rate_percent || 0).toFixed(2)}%</strong> (${formatNumber(data.severe_count)} cases) across ${formatNumber(data.total_records)} records.`,
+          `<strong>Detailed 3-Class Breakdown:</strong> Slight <strong>${slightCls ? `${slightCls.percent}%` : '—'}</strong> (${formatNumber(slightCls?.count || 0)}), Serious <strong>${seriousCls ? `${seriousCls.percent}%` : '—'}</strong> (${formatNumber(seriousCls?.count || 0)}), Fatal <strong>${fatalCls ? `${fatalCls.percent}%` : '—'}</strong> (${formatNumber(fatalCls?.count || 0)}).`,
+          `<strong>Class Imbalance Ratio:</strong> <strong>${ratio}:1</strong> (Slight to Severe), motivating balanced class weighting and Top-K safety triage.`
+        ]);
+      }
+    }
+
+    const hm = data.weather_light_heatmap;
+    const hmEl = document.getElementById('eda-heatmap-chart');
+    if (hmEl && hm && Array.isArray(hm.z_rates)) {
+      Plotly.react(hmEl, [{
+        type: 'heatmap',
+        z: hm.z_rates,
+        x: hm.light_labels,
+        y: hm.weather_labels,
+        xgap: 2,
+        ygap: 2,
+        colorscale: 'YlOrRd',
+        hovertemplate: '<b>Weather:</b> %{y}<br><b>Light:</b> %{x}<br><b>Severe Rate:</b> %{z:.2f}%<extra></extra>',
+        colorbar: {
+          title: 'Severe %',
+          tickfont: { color: palette.text },
+          titlefont: { color: palette.text }
+        }
+      }], {
+        height: 450,
+        autosize: true,
+        margin: { t: 24, r: 90, b: 112, l: 175 },
+        paper_bgcolor: palette.bg,
+        plot_bgcolor: palette.bg,
+        font: { color: palette.text, size: 11 },
+        xaxis: { tickangle: -22, automargin: true },
+        yaxis: { automargin: true }
+      }, { displayModeBar: false, responsive: true });
+
+      const hmCap = document.getElementById('eda-caption-heatmap');
+      if (hmCap) {
+        let bestCell = { w: 'Snowing / Fog', l: 'Darkness', r: 0 };
+        let fineDayRate = null;
+        let fineUnlitRate = null;
+        hm.weather_labels.forEach((wLabel, wi) => {
+          hm.light_labels.forEach((lLabel, li) => {
+            const val = hm.z_rates[wi]?.[li];
+            if (val === null || val === undefined) return;
+            if (wLabel === 'Fine no high winds' && lLabel === 'Daylight') fineDayRate = val;
+            if (wLabel === 'Fine no high winds' && lLabel === 'Darkness - no lighting') fineUnlitRate = val;
+            if (!lLabel.toLowerCase().includes('missing') && wLabel !== 'Unknown' && val > bestCell.r) {
+              bestCell = { w: wLabel, l: lLabel, r: val };
+            }
+          });
+        });
+        const darkNote = fineDayRate !== null && fineUnlitRate !== null
+          ? `Even in clear weather, <strong>Darkness — no lighting (${fineUnlitRate.toFixed(1)}%)</strong> significantly exceeds <strong>Daylight (${fineDayRate.toFixed(1)}%)</strong>.`
+          : 'Unlit rural roads elevate casualty risk well above daylight levels.';
+        hmCap.innerHTML = buildInsightHtml('Key Insights — Weather & Lighting Matrix', [
+          `<strong>Highest Risk Cell (Known Conditions):</strong> <strong>${escapeHtml(bestCell.w)}</strong> + <strong>${escapeHtml(bestCell.l)}</strong> peaks at <strong>${Number(bestCell.r).toFixed(1)}%</strong> severe casualty rate.`,
+          `<strong>Streetlighting Effect:</strong> ${darkNote}`,
+          `<strong>Data Note:</strong> White tiles mark zero historical occurrences; rare missing-field cells with tiny denominators can display extreme percentages.`
+        ]);
+      }
+    }
+
+    const spd = data.speed_limit_curve || [];
+    const spdEl = document.getElementById('eda-speed-chart');
+    if (spdEl && spd.length > 0) {
+      const maxVol = Math.max(...spd.map((s) => Number(s.total_collisions) || 0), 100);
+      const rates = spd.map((s) => Number(s.severe_rate_percent) || 0);
+      const minSpdRate = Math.min(...rates);
+      const maxSpdRate = Math.max(...rates);
+
+      Plotly.react(spdEl, [
+        {
+          type: 'bar',
+          name: 'Total Collisions',
+          x: spd.map((s) => s.label),
+          y: spd.map((s) => s.total_collisions),
+          marker: { color: '#5D8CF0', opacity: 0.78 }
+        },
+        {
+          type: 'scatter',
+          mode: 'lines+markers',
+          name: 'Severe Rate (%)',
+          yaxis: 'y2',
+          fill: 'tozeroy',
+          fillcolor: palette.isDark ? 'rgba(255, 138, 43, 0.22)' : 'rgba(255, 138, 43, 0.16)',
+          x: spd.map((s) => s.label),
+          y: spd.map((s) => s.severe_rate_percent),
+          line: { color: '#FF8A2B', width: 3, shape: 'spline' },
+          marker: { size: 8, color: '#FF8A2B', line: { color: '#FFFFFF', width: 1.5 } }
+        }
+      ], {
+        height: 390,
+        autosize: true,
+        margin: { t: 48, r: 68, b: 50, l: 68 },
+        paper_bgcolor: palette.bg,
+        plot_bgcolor: palette.bg,
+        font: { color: palette.text, size: 12 },
+        legend: { orientation: 'h', x: 0, y: 1.14 },
+        yaxis: { title: 'Total Collisions', range: [0, maxVol * 1.15], gridcolor: palette.grid },
+        yaxis2: {
+          title: 'Severe Rate (%)',
+          overlaying: 'y',
+          side: 'right',
+          showgrid: false,
+          range: [Math.max(0, minSpdRate - 3), maxSpdRate + 4]
+        }
+      }, { displayModeBar: false, responsive: true });
+
+      const spdCap = document.getElementById('eda-caption-speed');
+      if (spdCap) {
+        const peakVol = [...spd].sort((a, b) => b.total_collisions - a.total_collisions)[0];
+        const peakRate = [...spd].sort((a, b) => b.severe_rate_percent - a.severe_rate_percent)[0];
+        const lowRate = [...spd].sort((a, b) => a.severe_rate_percent - b.severe_rate_percent)[0];
+        spdCap.innerHTML = buildInsightHtml('Key Insights — Speed Volume vs. Lethality', [
+          `<strong>Highest Incident Volume:</strong> <strong>${escapeHtml(peakVol.label)}</strong> urban roads account for the largest volume (<strong>${formatNumber(peakVol.total_collisions)}</strong> incidents; ${peakVol.severe_rate_percent}% severe).`,
+          `<strong>Highest Severity Rate:</strong> <strong>${escapeHtml(peakRate.label)}</strong> carriageways carry the steepest lethality at <strong>${peakRate.severe_rate_percent}%</strong> severe (${formatNumber(peakRate.severe_collisions)} serious/fatal).`,
+          `<strong>Lowest Severity Zone:</strong> <strong>${escapeHtml(lowRate.label)}</strong> zones see the lowest severe share (<strong>${lowRate.severe_rate_percent}%</strong>) — supporting targeted speed-calming.`
+        ]);
+      }
+    }
+
+    const rds = [...(data.road_type_breakdown || [])].sort((a, b) => b.severe_rate_percent - a.severe_rate_percent);
+    const rdEl = document.getElementById('eda-roadtype-chart');
+    if (rdEl && rds.length > 0) {
+      const maxRdRate = Math.max(...rds.map((r) => Number(r.severe_rate_percent) || 0), 30);
+      Plotly.react(rdEl, [{
+        type: 'bar',
+        orientation: 'h',
+        y: rds.map((r) => r.road_type).reverse(),
+        x: rds.map((r) => r.severe_rate_percent).reverse(),
+        text: rds.map((r) => `${r.severe_rate_percent.toFixed(2)}% (${formatNumber(r.total_collisions)})`).reverse(),
+        textposition: 'outside',
+        cliponaxis: false,
+        marker: {
+          color: rds.map((r) => (r.severe_rate_percent >= 27 ? '#EC1D7B' : r.severe_rate_percent >= 24 ? '#FF8A2B' : '#5D8CF0')).reverse()
+        }
+      }], {
+        height: 390,
+        autosize: true,
+        margin: { t: 22, r: 135, b: 50, l: 155 },
+        paper_bgcolor: palette.bg,
+        plot_bgcolor: palette.bg,
+        font: { color: palette.text, size: 12 },
+        xaxis: { title: 'Severe Collision Rate (%)', range: [0, maxRdRate * 1.32], gridcolor: palette.grid },
+        yaxis: { automargin: true }
+      }, { displayModeBar: false, responsive: true });
+
+      const rdCap = document.getElementById('eda-caption-roadtype');
+      if (rdCap) {
+        const topRd = rds[0];
+        const knownRds = rds.filter((r) => r.road_type.toLowerCase() !== 'unknown');
+        const safestRd = knownRds.length > 0 ? knownRds[knownRds.length - 1] : rds[rds.length - 1];
+        const sharePct = data.total_records ? ((topRd.total_collisions / data.total_records) * 100).toFixed(1) : '0';
+        rdCap.innerHTML = buildInsightHtml('Key Insights — Highway Geometry & Risk', [
+          `<strong>Highest Risk Classification:</strong> <strong>${escapeHtml(topRd.road_type)}</strong> leads at <strong>${topRd.severe_rate_percent.toFixed(2)}%</strong> severe rate and represents <strong>${sharePct}%</strong> of all UK crashes (${formatNumber(topRd.total_collisions)}).`,
+          `<strong>Lowest Known Risk Geometry:</strong> <strong>${escapeHtml(safestRd.road_type)}</strong> records <strong>${safestRd.severe_rate_percent.toFixed(2)}%</strong> severe (${formatNumber(safestRd.total_collisions)} crashes), highlighting physical speed-calming benefits.`,
+          `<strong>Engineering Priority:</strong> Focusing enforcement and lighting upgrades on undivided single carriageways targets the largest share of severe casualties.`
+        ]);
+      }
+    }
+  }
+
+  async function loadEdaAnalytics() {
+    if (!AuthPortal.isAuthenticated()) return;
+    let data = null;
     try {
-      return JSON.parse(raw);
-    } catch (e) { }
+      const res = await AuthPortal.apiFetch('/api/collisions/eda');
+      if (res.ok) data = await res.json();
+    } catch {
+      // Fallback below
+    }
+    if (!data) {
+      const bundle = getBundle();
+      data = bundle?.eda || null;
+    }
+    if (data) {
+      state.edaData = data;
+      if (state.activeTab === 'eda-gallery') {
+        renderEdaDashboard(data);
+      }
+    } else {
+      document.querySelectorAll('.eda-static-fallback').forEach((img) => { img.style.display = 'block'; });
+    }
   }
 
-  // Seed from bundle
-  if (window.DATASET_BUNDLE && window.DATASET_BUNDLE.sample_audit_logs) {
-    const initial = window.DATASET_BUNDLE.sample_audit_logs;
-    localStorage.setItem('COLLISION_AUDIT_LOGS', JSON.stringify(initial));
-    return initial;
+  function renderChiFactorChart(containerId, testResult, priorPct = 26.24, badgeId = '', footerId = '') {
+    const el = document.getElementById(containerId);
+    if (!el || !testResult || typeof Plotly === 'undefined') return;
+    const palette = getThemePalette();
+
+    const rows = [...(testResult.conditional_probabilities || [])]
+      .sort((a, b) => b.P_Severe_Percent - a.P_Severe_Percent);
+
+    if (rows.length === 0) return;
+
+    const badgeEl = badgeId ? document.getElementById(badgeId) : null;
+    if (badgeEl) {
+      badgeEl.textContent = `Peak: ${rows[0].P_Severe_Percent.toFixed(1)}%`;
+    }
+
+    const footerEl = footerId ? document.getElementById(footerId) : null;
+    if (footerEl) {
+      const topRow = rows[0];
+      const knownRows = rows.filter((r) => !/unknown|missing/i.test(r.Category));
+      const lowRow = knownRows.length > 0 ? knownRows[knownRows.length - 1] : rows[rows.length - 1];
+      const diff = (topRow.P_Severe_Percent - priorPct).toFixed(1);
+      const sign = Number(diff) >= 0 ? '+' : '';
+      footerEl.innerHTML = `<strong>Highest Risk:</strong> ${escapeHtml(topRow.Category)} (<strong>${topRow.P_Severe_Percent.toFixed(1)}%</strong>, ${sign}${diff}% vs. avg) &nbsp;|&nbsp; <strong>Lowest Known:</strong> ${escapeHtml(lowRow.Category)} (<strong>${lowRow.P_Severe_Percent.toFixed(1)}%</strong>)`;
+    }
+
+    const labels = rows.map((r) => r.Category).reverse();
+    const values = rows.map((r) => r.P_Severe_Percent).reverse();
+    const customData = rows.map((r) => [formatNumber(r.Severe_Collisions), formatNumber(r.Total_Collisions)]).reverse();
+    const textVals = rows.map((r) => `${r.P_Severe_Percent.toFixed(1)}% (n=${formatNumber(r.Total_Collisions)})`).reverse();
+    const barColors = values.map((v) => {
+      if (v >= priorPct + 6) return '#EC1D7B';
+      if (v > priorPct) return '#FF8A2B';
+      return '#289E6B';
+    });
+
+    const maxX = Math.max(...values, priorPct + 5) * 1.32;
+
+    Plotly.react(el, [{
+      type: 'bar',
+      orientation: 'h',
+      y: labels,
+      x: values,
+      customdata: customData,
+      text: textVals,
+      textposition: 'outside',
+      cliponaxis: false,
+      hovertemplate: '<b>%{y}</b><br>Severe Rate: <b>%{x:.2f}%</b><br>Severe: %{customdata[0]} / Total: %{customdata[1]}<extra></extra>',
+      marker: {
+        color: barColors,
+        line: { width: 0 }
+      }
+    }], {
+      height: 380,
+      autosize: true,
+      bargap: 0.28,
+      margin: { t: 28, r: 95, b: 46, l: 150 },
+      paper_bgcolor: palette.bg,
+      plot_bgcolor: palette.bg,
+      font: { color: palette.text, size: 11, family: 'Plus Jakarta Sans, sans-serif' },
+      xaxis: {
+        title: 'Severe Casualty Rate (%)',
+        range: [0, maxX],
+        gridcolor: palette.grid,
+        zeroline: false
+      },
+      yaxis: { automargin: true },
+      shapes: [{
+        type: 'line',
+        layer: 'below',
+        opacity: 0.35,
+        x0: priorPct,
+        x1: priorPct,
+        y0: -0.5,
+        y1: labels.length - 0.5,
+        line: { color: palette.muted, width: 1.5, dash: 'dot' }
+      }],
+      annotations: [{
+        x: priorPct,
+        y: labels.length - 0.5,
+        xref: 'x',
+        yref: 'y',
+        yshift: 12,
+        showarrow: false,
+        font: { size: 10, color: palette.muted },
+        text: `National Avg (${priorPct.toFixed(1)}%)`
+      }]
+    }, { displayModeBar: false, responsive: true });
   }
 
-  return [];
-}
+  function renderChiSquareInsights(data) {
+    if (!data || !data.tests) return;
+    const cardsEl = document.getElementById('chi-summary-cards');
+    const tests = data.tests;
+    const priorPct = Number(data.prior_probability_severe || 0.2624) * 100;
 
-function saveClientAuditLog(entry) {
-  const logs = getClientAuditLogs();
-  const newId = logs.length > 0 ? (logs[0].id || logs.length) + 1 : 1;
-  const now = new Date();
-  const ts = now.toISOString().replace('T', ' ').slice(0, 19);
+    if (cardsEl) {
+      const factorDefs = [
+        { key: 'weather_conditions', title: '1. Weather Conditions vs. Severity' },
+        { key: 'light_conditions', title: '2. Lighting Conditions vs. Severity' },
+        { key: 'road_type', title: '3. Road Classification vs. Severity' },
+        { key: 'junction_detail', title: '4. Junction Geometry vs. Severity' }
+      ];
 
-  const fullEntry = {
-    id: newId,
-    timestamp: ts,
-    ...entry
+      const sigCount = factorDefs.filter((f) => tests[f.key]?.is_statistically_significant).length;
+      const bannerHtml = `
+        <div class="chi-baseline-banner">
+          <div class="stat-card">
+            <div class="stat-card-title">National Baseline Prior</div>
+            <div class="stat-card-value" style="color: #C24134;">${priorPct.toFixed(2)}%</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-card-title">STATS19 Sample Analyzed</div>
+            <div class="stat-card-value">${formatNumber(data.overall_sample_size)}</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-card-title">Independence Hypothesis <span style="text-transform:none;">(&alpha; = 0.05)</span></div>
+            <div class="stat-card-value" style="color: #2E7D56;">${sigCount} / ${factorDefs.length} Significant</div>
+          </div>
+        </div>
+      `;
+
+      const factorCardsHtml = factorDefs
+        .map(({ key, title }) => {
+          const t = tests[key];
+          if (!t) return '';
+          const sigLabel = t.is_statistically_significant ? `Significant (p ${t.p_value_formatted})` : `p = ${t.p_value_formatted}`;
+          return `
+            <div class="chi-card">
+              <div class="chi-card-top">
+                <h4>${escapeHtml(title)}</h4>
+                <span class="chi-sig-pill">✓ ${escapeHtml(sigLabel)}</span>
+              </div>
+              <div class="chi-metrics">
+                <div class="chi-metric-box">
+                  <span class="chi-val">${Number(t.chi2_statistic).toFixed(1)}</span>
+                  <span class="chi-lbl">&chi;&sup2; Statistic</span>
+                </div>
+                <div class="chi-metric-box">
+                  <span class="chi-val">${escapeHtml(t.p_value_formatted)}</span>
+                  <span class="chi-lbl">p-Value</span>
+                </div>
+                <div class="chi-metric-box">
+                  <span class="chi-val">${Number(t.cramers_v).toFixed(4)}</span>
+                  <span class="chi-lbl">Cram&eacute;r's V</span>
+                </div>
+                <div class="chi-metric-box">
+                  <span class="chi-val">${escapeHtml(t.degrees_of_freedom)}</span>
+                  <span class="chi-lbl">Degrees (df)</span>
+                </div>
+              </div>
+              <p class="chi-card-conclusion">${escapeHtml(t.conclusion || '')}</p>
+            </div>
+          `;
+        })
+        .join('');
+
+      cardsEl.innerHTML = bannerHtml + factorCardsHtml;
+    }
+
+    const chiTab = document.getElementById('statistical-insights');
+    if (chiTab && !chiTab.classList.contains('active')) {
+      return;
+    }
+
+    renderChiFactorChart('weather-chart', tests.weather_conditions, priorPct, 'weather-peak-badge', 'weather-footer');
+    renderChiFactorChart('light-chart', tests.light_conditions, priorPct, 'light-peak-badge', 'light-footer');
+    renderChiFactorChart('road-type-chart', tests.road_type, priorPct, 'road-type-peak-badge', 'road-type-footer');
+    renderChiFactorChart('junction-chart', tests.junction_detail, priorPct, 'junction-peak-badge', 'junction-footer');
+  }
+
+  async function loadChiSquare() {
+    if (!AuthPortal.isAuthenticated()) return;
+    let data = null;
+    try {
+      const res = await AuthPortal.apiFetch('/api/collisions/chi-square');
+      if (res.ok) data = await res.json();
+    } catch {
+      // Fallback
+    }
+    if (!data) {
+      data = getBundle()?.chi_square_report || null;
+    }
+    if (data) {
+      state.chiData = data;
+      if (state.activeTab === 'statistical-insights') {
+        renderChiSquareInsights(data);
+      }
+    }
+  }
+
+  function renderModelBenchmarks(data) {
+    if (!data || !data.models_evaluations) return;
+    const evalsObj = Array.isArray(data.models_evaluations)
+      ? (data.models_evaluations[0] || {})
+      : data.models_evaluations;
+    const entries = Object.values(evalsObj);
+    const kKey = `K_${state.benchmarkK}`;
+
+    const pHdr = document.getElementById('benchmark-k-header-p');
+    const rHdr = document.getElementById('benchmark-k-header-r');
+    if (pHdr) pHdr.textContent = String(state.benchmarkK);
+    if (rHdr) rHdr.textContent = String(state.benchmarkK);
+
+    const tbody = document.querySelector('#models-table tbody');
+    if (tbody) {
+      tbody.innerHTML = entries
+        .map((m) => {
+          const mk = m.metrics_at_k?.[kKey] || {};
+          const pCi = Array.isArray(mk.precision_at_k_ci95)
+            ? `[${(mk.precision_at_k_ci95[0] * 100).toFixed(1)}%, ${(mk.precision_at_k_ci95[1] * 100).toFixed(1)}%]`
+            : '—';
+          const rCi = Array.isArray(mk.recall_at_k_ci95)
+            ? `[${(mk.recall_at_k_ci95[0] * 100).toFixed(2)}%, ${(mk.recall_at_k_ci95[1] * 100).toFixed(2)}%]`
+            : '—';
+          const isBaseline = String(m.model_name).toLowerCase().includes('baseline');
+          return `
+            <tr style="${isBaseline ? 'opacity:0.85;' : ''}">
+              <td><strong>${escapeHtml(m.model_name)}</strong></td>
+              <td><strong>${Number(m.roc_auc || 0).toFixed(4)}</strong></td>
+              <td>${Number(mk.precision_at_k_percent || 0).toFixed(1)}%</td>
+              <td style="font-family:var(--font-mono,monospace); font-size:0.82rem;">${pCi}</td>
+              <td>${Number(mk.recall_at_k_percent || 0).toFixed(2)}%</td>
+              <td style="font-family:var(--font-mono,monospace); font-size:0.82rem;">${rCi}</td>
+              <td>${(Number(m.f1_score || 0) * 100).toFixed(2)}%</td>
+              <td>${(Number(m.accuracy || 0) * 100).toFixed(2)}%</td>
+            </tr>
+          `;
+        })
+        .join('');
+    }
+
+    const benchTab = document.getElementById('model-benchmarks');
+    if (benchTab && !benchTab.classList.contains('active')) {
+      return;
+    }
+
+    const chartEl = document.getElementById('benchmark-chart');
+    if (chartEl && typeof Plotly !== 'undefined' && entries.length > 0) {
+      const palette = getThemePalette();
+      const names = entries.map((m) => m.model_name);
+      const aucs = entries.map((m) => Number(m.roc_auc || 0) * 100);
+      const precs = entries.map((m) => Number(m.metrics_at_k?.[kKey]?.precision_at_k_percent || 0));
+      const f1s = entries.map((m) => Number(m.f1_score || 0) * 100);
+
+      Plotly.react(chartEl, [
+        { type: 'bar', name: 'ROC-AUC (%)', x: names, y: aucs, marker: { color: '#B945F7' } },
+        { type: 'bar', name: `Precision@${state.benchmarkK} (%)`, x: names, y: precs, marker: { color: '#289E6B' } },
+        { type: 'bar', name: 'F1-Score (%)', x: names, y: f1s, marker: { color: '#5D8CF0' } }
+      ], {
+        height: 360,
+        autosize: true,
+        barmode: 'group',
+        margin: { t: 36, r: 28, b: 90, l: 58 },
+        paper_bgcolor: palette.bg,
+        plot_bgcolor: palette.bg,
+        font: { color: palette.text },
+        legend: { orientation: 'h', y: 1.14 },
+        yaxis: { title: 'Score (%)', range: [0, 100], gridcolor: palette.grid }
+      }, { displayModeBar: false, responsive: true });
+    }
+  }
+
+  async function loadModelBenchmarks() {
+    if (!AuthPortal.isAuthenticated()) return;
+    let data = null;
+    try {
+      const res = await AuthPortal.apiFetch('/api/collisions/models');
+      if (res.ok) data = await res.json();
+    } catch {
+      // Fallback
+    }
+    if (!data) {
+      const b = getBundle()?.model_benchmark || getBundle()?.models;
+      if (b) {
+        data = b.models_evaluations ? b : { models_evaluations: b };
+      }
+    }
+    if (data) {
+      state.modelsData = data;
+      if (state.activeTab === 'model-benchmarks') {
+        renderModelBenchmarks(data);
+      }
+    }
+  }
+
+  async function retrainAllModels() {
+    const btn = document.getElementById('retrain-models-btn');
+    const status = document.getElementById('retrain-status-msg');
+    if (!AuthPortal.isAuthenticated()) {
+      AuthPortal.openLoginModal('Sign in as a Road Safety Officer to retrain ML models.');
+      return;
+    }
+
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Training 4 Models on STATS19...';
+    }
+    if (status) {
+      status.style.display = 'block';
+      status.style.color = '#B5742A';
+      status.textContent = 'Retraining Logistic Regression, Random Forest, Decision Tree, and XGBoost on 101,525 STATS19 records...';
+    }
+
+    try {
+      const res = await AuthPortal.apiFetch('/api/models/retrain', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (status) {
+          status.style.color = '#C24134';
+          status.textContent = data.error || `Retrain failed (HTTP ${res.status}).`;
+        }
+        return;
+      }
+
+      if (status) {
+        status.style.color = '#2E7D56';
+        status.textContent = data.message || 'All 4 ML models & SHAP explainers retrained successfully.';
+      }
+      await Promise.all([loadModelBenchmarks(), loadLookups(), checkApiHealth()]);
+      if (window.SoundFX) window.SoundFX.playSuccess?.();
+    } catch (err) {
+      console.error('Retrain error:', err);
+      if (status) {
+        status.style.color = '#C24134';
+        status.textContent = 'Retrain failed: backend server unreachable.';
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '🔄 Retrain All 4 Models';
+      }
+    }
+  }
+
+  async function loadAuditLogs() {
+    AuthPortal.updateAuthUI();
+    const tbody = document.querySelector('#logs-table tbody');
+    if (!tbody) return;
+
+    if (!AuthPortal.isAuthenticated() || !AuthPortal.isOfficer()) {
+      tbody.innerHTML = '';
+      return;
+    }
+
+    try {
+      const res = await AuthPortal.apiFetch('/api/collisions/history?limit=100');
+      if (res.status === 401 || res.status === 403) {
+        AuthPortal.updateAuthUI();
+        return;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const logs = data.query_logs || [];
+
+      if (logs.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="13" style="text-align:center; padding:1.5rem;">No risk evaluations logged in SQLite yet.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = logs
+        .map((row) => {
+          const offLabel = row.officer_id ? `<strong>${escapeHtml(row.officer_id)}</strong><br>` : '';
+          return `
+            <tr>
+              <td><strong>#${escapeHtml(row.id)}</strong></td>
+              <td style="font-size:0.82rem; white-space:nowrap;">${escapeHtml(row.timestamp)}</td>
+              <td style="font-size:0.82rem;">${offLabel}${escapeHtml(row.user_email || 'system')}</td>
+              <td style="font-size:0.82rem;">${escapeHtml(row.serving_model_name)}</td>
+              <td>${escapeHtml(row.road_type_label)}</td>
+              <td>${escapeHtml(row.junction_label)}</td>
+              <td>${escapeHtml(row.weather_label)}</td>
+              <td>${escapeHtml(row.light_label)}</td>
+              <td><span class="badge badge-speed">${escapeHtml(row.speed_limit)}</span></td>
+              <td><strong>${Number(row.predicted_risk_score_percent || 0).toFixed(2)}%</strong></td>
+              <td><span class="badge badge-multiplier">${Number(row.bayesian_risk_multiplier || 1.0).toFixed(2)}x</span></td>
+              <td>${escapeHtml(row.risk_category)}</td>
+              <td>${formatNumber(row.historical_matches)}</td>
+            </tr>
+          `;
+        })
+        .join('');
+    } catch (err) {
+      console.error('Audit logs error:', err);
+      tbody.innerHTML = '<tr><td colspan="13" style="text-align:center; padding:1.5rem;">Unable to reach backend /api/collisions/history.</td></tr>';
+    }
+  }
+
+  async function loadAllOfficerDashboardData() {
+    if (!AuthPortal.isAuthenticated()) return;
+    await loadLookups();
+    await Promise.all([
+      loadEdaAnalytics(),
+      loadChiSquare(),
+      loadModelBenchmarks(),
+      loadShortlist(),
+      loadAuditLogs()
+    ]);
+  }
+
+  function clearDashboardStateOnLogout() {
+    state.lookups = null;
+    state.edaData = null;
+    state.chiData = null;
+    state.modelsData = null;
+    state.shortlistData = null;
+    state.activeTab = 'risk-evaluator';
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-tab') === 'risk-evaluator');
+    });
+    document.querySelectorAll('.tab-content').forEach((panel) => {
+      panel.classList.toggle('active', panel.id === 'risk-evaluator');
+    });
+    resetEvaluatorToZero();
+    const shortlistBody = document.querySelector('#shortlist-table tbody');
+    if (shortlistBody) shortlistBody.innerHTML = '';
+    const logsBody = document.querySelector('#logs-table tbody');
+    if (logsBody) logsBody.innerHTML = '';
+    const modelsBody = document.querySelector('#models-table tbody');
+    if (modelsBody) modelsBody.innerHTML = '';
+  }
+
+  function switchTab(tabId) {
+    if (!AuthPortal.isAuthenticated()) {
+      AuthPortal.showView('landing');
+      return;
+    }
+    state.activeTab = tabId;
+    sessionStorage.setItem('stats19_active_tab', tabId);
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-tab') === tabId);
+    });
+    document.querySelectorAll('.tab-content').forEach((panel) => {
+      panel.classList.toggle('active', panel.id === tabId);
+    });
+
+    if (window.SoundFX) window.SoundFX.playClick?.();
+
+    requestAnimationFrame(() => {
+      if (tabId === 'risk-evaluator') {
+        renderGaugeChart(state.lastRiskResult ? state.lastRiskResult.predicted_risk_score_percent : 0);
+      } else if (tabId === 'priority-shortlist') {
+        loadShortlist();
+      } else if (tabId === 'eda-gallery') {
+        if (state.edaData) renderEdaDashboard(state.edaData);
+        else loadEdaAnalytics();
+      } else if (tabId === 'statistical-insights') {
+        if (state.chiData) renderChiSquareInsights(state.chiData);
+        else loadChiSquare();
+      } else if (tabId === 'model-benchmarks') {
+        if (state.modelsData) renderModelBenchmarks(state.modelsData);
+        else loadModelBenchmarks();
+      } else if (tabId === 'audit-logs') {
+        loadAuditLogs();
+      }
+      resizeVisiblePlotlyCharts();
+    });
+  }
+
+  function openApiConfigModal() {
+    const current = AuthPortal.getApiBase() || window.location.origin;
+    const entered = window.prompt(
+      'Enter Flask Backend API Base URL (leave empty for same-origin):',
+      current
+    );
+    if (entered === null) return;
+    const trimmed = entered.trim();
+    if (trimmed === window.location.origin) {
+      AuthPortal.setApiBase('');
+    } else {
+      AuthPortal.setApiBase(trimmed);
+    }
+    checkApiHealth().then(() => {
+      if (AuthPortal.isAuthenticated()) {
+        loadAllOfficerDashboardData();
+      }
+    });
+  }
+
+  function bindUiEvents() {
+    const themeSel = document.getElementById('theme-selector');
+    if (themeSel) {
+      themeSel.addEventListener('change', (e) => applyTheme(e.target.value));
+    }
+
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.getAttribute('data-tab');
+        if (target) switchTab(target);
+      });
+    });
+
+    document.querySelectorAll('.preset-chip').forEach((chip) => {
+      chip.addEventListener('click', () => applyPreset(chip.getAttribute('data-preset')));
+    });
+
+    ['model_select', 'road_type', 'junction_detail', 'weather_conditions', 'light_conditions', 'speed_limit'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('change', () => {
+        updateConditionsStrip();
+        syncActiveModelBadge();
+      });
+    });
+
+    const kSlider = document.getElementById('k-slider');
+    if (kSlider) {
+      kSlider.addEventListener('input', (e) => {
+        const val = e.target.value;
+        const lbl = document.getElementById('k-value');
+        if (lbl) lbl.textContent = val;
+        clearTimeout(state.kDebounceTimer);
+        state.kDebounceTimer = setTimeout(() => loadShortlist(val), 180);
+      });
+    }
+
+    const exportShortlistBtn = document.getElementById('export-csv-btn');
+    if (exportShortlistBtn) {
+      exportShortlistBtn.addEventListener('click', () => {
+        const k = Number(document.getElementById('k-slider')?.value || 25);
+        downloadCsv(`/api/collisions/shortlist/csv?k=${k}`, `council_safety_shortlist_top${k}.csv`);
+      });
+    }
+
+    const benchmarkKSel = document.getElementById('benchmark-k-select');
+    if (benchmarkKSel) {
+      benchmarkKSel.addEventListener('change', (e) => {
+        state.benchmarkK = Number(e.target.value) || 25;
+        if (state.modelsData) renderModelBenchmarks(state.modelsData);
+      });
+    }
+
+    const retrainBtn = document.getElementById('retrain-models-btn');
+    if (retrainBtn) retrainBtn.addEventListener('click', retrainAllModels);
+
+    const refreshLogsBtn = document.getElementById('refresh-logs-btn');
+    if (refreshLogsBtn) refreshLogsBtn.addEventListener('click', loadAuditLogs);
+
+    const exportLogsBtn = document.getElementById('export-logs-csv-btn');
+    if (exportLogsBtn) {
+      exportLogsBtn.addEventListener('click', () => {
+        downloadCsv('/api/collisions/history/csv', 'collision_query_audit_logs.csv');
+      });
+    }
+
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(resizeVisiblePlotlyCharts, 140);
+    });
+  }
+
+  async function initApp() {
+    applyTheme(localStorage.getItem(THEME_KEY) || 'extej-light');
+    bindUiEvents();
+    resetEvaluatorToZero();
+    await checkApiHealth();
+    if (AuthPortal.isAuthenticated()) {
+      await loadAllOfficerDashboardData();
+      const savedTab = sessionStorage.getItem('stats19_active_tab');
+      if (savedTab && savedTab !== state.activeTab) {
+        switchTab(savedTab);
+      }
+    }
+  }
+
+  window.evaluateRisk = evaluateRisk;
+  window.applyPreset = applyPreset;
+  window.applyScenarioPreset = applyPreset;
+  window.switchTab = switchTab;
+  window.setAppTheme = applyTheme;
+  window.openApiConfigModal = openApiConfigModal;
+
+  window.onDashboardShown = () => {
+    AuthPortal.updateAuthUI();
+    if (AuthPortal.isAuthenticated() && !state.lookups) {
+      loadAllOfficerDashboardData();
+    }
+    requestAnimationFrame(() => {
+      renderGaugeChart(state.lastRiskResult ? state.lastRiskResult.predicted_risk_score_percent : 0);
+      if (state.activeTab === 'eda-gallery' && state.edaData) renderEdaDashboard(state.edaData);
+      if (state.activeTab === 'statistical-insights' && state.chiData) renderChiSquareInsights(state.chiData);
+      if (state.activeTab === 'model-benchmarks' && state.modelsData) renderModelBenchmarks(state.modelsData);
+      if (state.activeTab === 'audit-logs') loadAuditLogs();
+      resizeVisiblePlotlyCharts();
+    });
   };
 
-  logs.unshift(fullEntry);
-  if (logs.length > 100) logs.pop();
+  window.onAuthStateChanged = (user) => {
+    AuthPortal.updateAuthUI();
+    if (user) {
+      loadAllOfficerDashboardData();
+    } else {
+      clearDashboardStateOnLogout();
+    }
+  };
 
-  localStorage.setItem('COLLISION_AUDIT_LOGS', JSON.stringify(logs));
-  loadAuditLogs();
-}
+  document.addEventListener('DOMContentLoaded', initApp);
+})();

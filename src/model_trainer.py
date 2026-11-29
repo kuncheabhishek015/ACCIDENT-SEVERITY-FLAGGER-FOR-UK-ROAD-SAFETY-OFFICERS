@@ -1,7 +1,8 @@
 """
 Machine Learning Model Training & Comparison Engine
-Trains, tunes, and compares 5 Machine Learning models alongside 2 Non-ML baselines
-handling class imbalance and saving artifacts for serving.
+Trains, tunes, and compares 4 Machine Learning models (Logistic Regression, Random Forest,
+Decision Tree, XGBoost) alongside 2 Non-ML baselines using actual DfT STATS19 records,
+handling class imbalance and saving serialized artifacts and SHAP backgrounds.
 """
 
 import os
@@ -13,12 +14,11 @@ from typing import Dict, Any, Tuple
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.compose import ColumnTransformer
-from sklearn.pipeline import Pipeline
 from sklearn.linear_model import LogisticRegression
 from sklearn.tree import DecisionTreeClassifier
-from sklearn.ensemble import BaggingClassifier, AdaBoostClassifier
-from sklearn.naive_bayes import GaussianNB
-                                
+from sklearn.ensemble import RandomForestClassifier
+from xgboost import XGBClassifier
+
 from src.decoder import Stats19Decoder
 from src.baselines import MajorityClassBaseline, GroupByRoadTypeBaseline
 from src.metrics_evaluation import evaluate_model_performance
@@ -35,27 +35,25 @@ class AccidentSeverityModelTrainer:
         self.y_train = None
         self.y_test = None
         self.preprocessor = None
+        self.shap_background = None
         self.trained_models = {}
         self.evaluation_results = {}
 
     def prepare_data(self) -> Tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Series]:
-        """Loads STATS19 data, decodes target, and splits into train/test sets."""
+        """Loads STATS19 data, decodes target, and splits into stratified train/test sets."""
         decoder = Stats19Decoder(self.data_path)
         self.df = decoder.get_clean_features_df()
 
         feature_cols = ['road_type', 'weather_conditions', 'light_conditions', 'junction_detail', 'speed_limit']
-        # Filter rows with complete features
         clean_df = self.df.dropna(subset=feature_cols + ['is_severe']).copy()
 
         X = clean_df[feature_cols]
         y = clean_df['is_severe']
 
-        # Stratified Train-Test Split (80% train, 20% test)
         self.X_train, self.X_test, self.y_train, self.y_test = train_test_split(
             X, y, test_size=0.20, random_state=42, stratify=y
         )
 
-        # Define preprocessing pipeline
         categorical_features = ['road_type', 'weather_conditions', 'light_conditions', 'junction_detail']
         numerical_features = ['speed_limit']
 
@@ -68,99 +66,105 @@ class AccidentSeverityModelTrainer:
 
         return self.X_train, self.X_test, self.y_train, self.y_test
 
+    def _fit_and_eval(self, name: str, model, X_train_proc: np.ndarray, X_test_proc: np.ndarray):
+        """Fits a model, stores it, and computes evaluation + Precision@K metrics."""
+        model.fit(X_train_proc, self.y_train)
+        probs = model.predict_proba(X_test_proc)[:, 1]
+        preds = (probs >= 0.5).astype(int)
+        self.trained_models[name] = model
+        self.evaluation_results[name] = evaluate_model_performance(
+            name, self.y_test.values, preds, probs
+        )
+
     def train_and_evaluate_all(self) -> Dict[str, Any]:
-        """Trains 2 Non-ML Baselines + 5 Machine Learning models and benchmarks performance."""
+        """Trains 2 Non-ML Baselines + 4 ML models (LR, RF, DT, XGBoost) and benchmarks them."""
         if self.X_train is None:
             self.prepare_data()
+
+        self.trained_models = {}
+        self.evaluation_results = {}
 
         # 1. Non-ML Baseline 1: Majority Class
         b1 = MajorityClassBaseline()
         b1.fit(self.X_train, self.y_train)
-        b1_probs = b1.predict_proba(self.X_test)[:, 1]
-        b1_preds = b1.predict(self.X_test)
         self.evaluation_results['Baseline 1: Majority Class'] = evaluate_model_performance(
-            'Baseline 1: Majority Class', self.y_test.values, b1_preds, b1_probs
+            'Baseline 1: Majority Class',
+            self.y_test.values,
+            b1.predict(self.X_test),
+            b1.predict_proba(self.X_test)[:, 1]
         )
 
         # 2. Non-ML Baseline 2: Group-By Road Type
         b2 = GroupByRoadTypeBaseline()
         b2.fit(self.X_train, self.y_train)
-        b2_probs = b2.predict_proba(self.X_test)[:, 1]
-        b2_preds = b2.predict(self.X_test)
         self.evaluation_results['Baseline 2: Group-By Road Type'] = evaluate_model_performance(
-            'Baseline 2: Group-By Road Type', self.y_test.values, b2_preds, b2_probs
+            'Baseline 2: Group-By Road Type',
+            self.y_test.values,
+            b2.predict(self.X_test),
+            b2.predict_proba(self.X_test)[:, 1]
         )
 
         # Preprocess features for ML models
         X_train_proc = self.preprocessor.fit_transform(self.X_train)
         X_test_proc = self.preprocessor.transform(self.X_test)
 
-        # 3. Logistic Regression
+        # Save representative background sample for real-time SHAP explainability
+        rng = np.random.default_rng(42)
+        bg_size = min(200, len(X_train_proc))
+        bg_idx = rng.choice(len(X_train_proc), size=bg_size, replace=False)
+        self.shap_background = X_train_proc[bg_idx]
+
+        # Compute exact class imbalance ratio for XGBoost scale_pos_weight
+        neg_count = float((self.y_train == 0).sum())
+        pos_count = max(float((self.y_train == 1).sum()), 1.0)
+        scale_pos_weight = neg_count / pos_count
+
+        # 3. Logistic Regression (Balanced)
         lr = LogisticRegression(class_weight='balanced', max_iter=1000, random_state=42)
-        lr.fit(X_train_proc, self.y_train)
-        lr_probs = lr.predict_proba(X_test_proc)[:, 1]
-        lr_preds = (lr_probs >= 0.5).astype(int)
-        self.trained_models['Logistic Regression'] = lr
-        self.evaluation_results['Logistic Regression'] = evaluate_model_performance(
-            'Logistic Regression', self.y_test.values, lr_preds, lr_probs
-        )
+        self._fit_and_eval('Logistic Regression', lr, X_train_proc, X_test_proc)
 
-        # 4. Decision Tree
-        dt = DecisionTreeClassifier(class_weight='balanced', max_depth=8, random_state=42)
-        dt.fit(X_train_proc, self.y_train)
-        dt_probs = dt.predict_proba(X_test_proc)[:, 1]
-        dt_preds = (dt_probs >= 0.5).astype(int)
-        self.trained_models['Decision Tree'] = dt
-        self.evaluation_results['Decision Tree'] = evaluate_model_performance(
-            'Decision Tree', self.y_test.values, dt_preds, dt_probs
-        )
-
-        # 5. Bagging Classifier
-        bag = BaggingClassifier(
-            estimator=DecisionTreeClassifier(max_depth=8, class_weight='balanced'),
-            n_estimators=30,
+        # 4. Random Forest (Balanced Ensemble)
+        rf = RandomForestClassifier(
+            n_estimators=120,
+            max_depth=12,
+            min_samples_leaf=5,
+            class_weight='balanced',
             random_state=42,
-            n_jobs=-1
+            n_jobs=1
         )
-        bag.fit(X_train_proc, self.y_train)
-        bag_probs = bag.predict_proba(X_test_proc)[:, 1]
-        bag_preds = (bag_probs >= 0.5).astype(int)
-        self.trained_models['Bagging Classifier'] = bag
-        self.evaluation_results['Bagging Classifier'] = evaluate_model_performance(
-            'Bagging Classifier', self.y_test.values, bag_preds, bag_probs
-        )
+        self._fit_and_eval('Random Forest', rf, X_train_proc, X_test_proc)
 
-        # 6. AdaBoost Classifier
-        ada = AdaBoostClassifier(n_estimators=50, random_state=42)
-        ada.fit(X_train_proc, self.y_train)
-        ada_probs = ada.predict_proba(X_test_proc)[:, 1]
-        ada_preds = (ada_probs >= 0.5).astype(int)
-        self.trained_models['AdaBoost Classifier'] = ada
-        self.evaluation_results['AdaBoost Classifier'] = evaluate_model_performance(
-            'AdaBoost Classifier', self.y_test.values, ada_preds, ada_probs
-        )
+        # 5. Decision Tree (Balanced Depth=8)
+        dt = DecisionTreeClassifier(class_weight='balanced', max_depth=8, random_state=42)
+        self._fit_and_eval('Decision Tree', dt, X_train_proc, X_test_proc)
 
-        # 7. Naive Bayes (GaussianNB)
-        nb = GaussianNB()
-        nb.fit(X_train_proc, self.y_train)
-        nb_probs = nb.predict_proba(X_test_proc)[:, 1]
-        nb_preds = (nb_probs >= 0.5).astype(int)
-        self.trained_models['Naive Bayes'] = nb
-        self.evaluation_results['Naive Bayes'] = evaluate_model_performance(
-            'Naive Bayes', self.y_test.values, nb_preds, nb_probs
+        # 6. XGBoost Classifier (Imbalance Weighted)
+        xgb = XGBClassifier(
+            n_estimators=150,
+            max_depth=5,
+            learning_rate=0.08,
+            subsample=0.85,
+            colsample_bytree=0.85,
+            scale_pos_weight=scale_pos_weight,
+            eval_metric='logloss',
+            random_state=42,
+            n_jobs=1
         )
+        self._fit_and_eval('XGBoost', xgb, X_train_proc, X_test_proc)
 
         return self.evaluation_results
 
     def save_artifacts(self, output_dir: str = 'models_saved'):
-        """Saves trained preprocessor and best model to disk."""
+        """Saves trained preprocessor, SHAP background sample, and all ML models to disk."""
         os.makedirs(output_dir, exist_ok=True)
         joblib.dump(self.preprocessor, os.path.join(output_dir, 'preprocessor.joblib'))
-        
+        if self.shap_background is not None:
+            joblib.dump(self.shap_background, os.path.join(output_dir, 'shap_background.joblib'))
+
         for name, model in self.trained_models.items():
             filename = name.lower().replace(' ', '_') + '.joblib'
             joblib.dump(model, os.path.join(output_dir, filename))
-            
+
         print(f"Saved preprocessor and {len(self.trained_models)} models to {output_dir}/")
 
 

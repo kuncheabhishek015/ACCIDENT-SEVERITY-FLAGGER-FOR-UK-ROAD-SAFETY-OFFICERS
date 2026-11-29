@@ -16,7 +16,7 @@ notebook = {
                 "1. **STATS19 Data Loading & Categorical Decoding** (101,525 DfT collision records).\n",
                 "2. **Exploratory Data Analysis (EDA) & Visualizations** (Matplotlib & Seaborn).\n",
                 "3. **Mathematics of Probability & Statistical Independence** ($\\chi^2$ test, Cramér's V, Bayesian conditional risk).\n",
-                "4. **Machine Learning Classifiers & Baselines** (Logistic Regression, Decision Tree, Bagging, AdaBoost, Naive Bayes).\n",
+                "4. **Machine Learning Classifiers & Baselines** (Logistic Regression, Random Forest, Decision Tree, XGBoost).\n",
                 "5. **Budget-Constrained Evaluation** ($\\text{Precision@K}$, $\\text{Recall@K}$, 1,000 Bootstrapped 95% CIs).\n",
                 "6. **SHAP Feature Explainability** & **Council Prioritized Shortlist**."
             ]

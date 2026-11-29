@@ -26,6 +26,8 @@ const CommandPalette = (() => {
     { id: 'preset-clear', category: 'Preset', icon: '☀️', title: 'Load Scenario: Clear Dual Carriageway (50 mph)', action: () => loadPreset('clear_dual') },
 
     // Themes
+    { id: 'theme-extej-light', category: 'Theme', icon: '☀️', title: 'Switch Theme: Extej Gradient Light (Default)', action: () => setTheme('extej-light') },
+    { id: 'theme-extej-dark', category: 'Theme', icon: '🌑', title: 'Switch Theme: Extej Obsidian Dark', action: () => setTheme('extej-dark') },
     { id: 'theme-titanium', category: 'Theme', icon: '✨', title: 'Switch Theme: Ultra-Sleek Titanium Glass (Apple / Linear)', action: () => setTheme('titanium') },
     { id: 'theme-cyber', category: 'Theme', icon: '⚡', title: 'Switch Theme: Cyber Command HUD (Neon Cyan & Amber)', action: () => setTheme('cyber') },
     { id: 'theme-emerald', category: 'Theme', icon: '🛡️', title: 'Switch Theme: Emerald Safety (GovTech Road Safety)', action: () => setTheme('emerald') },

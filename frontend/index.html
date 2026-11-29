@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="claude">
+<html lang="en" data-theme="extej-light">
 
 <head>
   <meta charset="UTF-8">
@@ -12,7 +12,7 @@
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap"
     rel="stylesheet">
   <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
-  <link rel="stylesheet" href="css/style.css?v=20261126_4">
+  <link rel="stylesheet" href="css/style.css?v=20261129_18">
 </head>
 
 <body>
@@ -43,11 +43,13 @@
               Matrix</button>
           </nav>
 
-          <button type="button" class="btn-cinematic-cta" id="hero-top-join-btn" onclick="showView('dashboard')"
-            title="Direct Access to Road Safety Officer Intelligence Portal">
-            <span>&gt;&gt;</span>
-            <span>OFFICER PORTAL</span>
-          </button>
+          <div style="display:flex; gap:0.65rem; align-items:center;">
+            <a href="/admin" class="btn-cinematic-cta" id="hero-admin-link" style="text-decoration: none;"
+              title="System Administrator Login & Officer Management">
+              <span>⚙️</span>
+              <span>ADMIN PORTAL</span>
+            </a>
+          </div>
         </header>
 
         <!-- Center Hero Typography (Adjusted Higher & Complete) -->
@@ -60,216 +62,193 @@
             INTELLIGENCE
           </h1>
           <p class="cinematic-hero-subtitle">
-            Predictive collision severity classification &amp; proactive council safety interventions.
+            Exclusive decision-support &amp; predictive severity analytics portal for UK Road Safety Officers.
           </p>
-          <div class="hero-action-buttons">
-            <button type="button" class="btn btn-primary hero-btn-main" onclick="showView('dashboard')">
-              <span>ENTER OFFICER PORTAL →</span>
+          <div class="hero-action-buttons" style="display:flex; gap:0.9rem; justify-content:center; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary hero-btn-main" id="hero-enter-btn"
+              onclick="AuthPortal.openOrEnter()">
+              <span>OFFICER SIGN IN →</span>
             </button>
+            <a href="/admin" class="btn btn-secondary hero-btn-main" style="text-decoration:none;"
+              title="Administrator Officer Provisioning Portal">
+              <span>⚙️ ADMIN PORTAL →</span>
+            </a>
           </div>
         </div>
       </section>
     </div>
 
     <!-- ========================================================================
-         SECTION 2: PUBLIC EDUCATIONAL AWARENESS ("Telling the People")
-         Detailed, Structured, Actionable Road Safety Guidance
+         SECTION 2: PUBLIC EDUCATIONAL AWARENESS (Plain-English Road Safety Guide)
          ======================================================================== -->
     <section class="public-awareness-section" id="section-public-awareness"
       style="max-width: 1560px; margin: 3.5rem auto; padding: 0 1.5rem;">
-      <div style="text-align: center; max-width: 850px; margin: 0 auto 1.5rem;">
-        <span class="section-badge-pill">📊 STATS19 EMPIRICAL EVIDENCE &amp; GUIDANCE</span>
-        <h2 class="section-main-title">Road Safety Facts &amp; Proven Council Interventions</h2>
+      <div style="text-align: center; max-width: 780px; margin: 0 auto 1.75rem;">
+        <span class="section-badge-pill">🛡️ EVERYDAY UK ROAD SAFETY GUIDE</span>
+        <h2 class="section-main-title">Simple Road Safety Facts &amp; How Councils Help</h2>
         <p class="section-main-desc">
-          Derived from 101,525 verified police collision records across Great Britain. Understand primary hazard drivers
-          and how proactive highway engineering prevents fatal casualties.
+          Based on 101,525 real UK road reports. Here is what makes everyday journeys riskier — plus quick driver
+          tips and simple council upgrades that keep everyone safer.
         </p>
       </div>
 
-      <!-- 6 High-Impact Structured Awareness Cards -->
+      <!-- 6 Clear, Everyday Road Safety Cards -->
       <div class="public-awareness-grid">
-        <!-- Card 1: Streetlighting -->
+        <!-- Card 1: Night & Dark Roads -->
         <div class="awareness-card">
           <div class="awareness-card-header-row">
             <span class="awareness-card-icon">💡</span>
-            <span class="awareness-kpi-badge">3.2x Severity Multiplier</span>
+            <span class="awareness-kpi-badge">3× Higher Night Risk</span>
           </div>
-          <h3>1. Unlit Darkness &amp; Streetlighting</h3>
+          <h3>1. Dark &amp; Unlit Country Roads</h3>
           <ul class="awareness-bullet-list">
-            <li><strong>The Hazard:</strong> Unlit rural darkness reduces driver sightline to under 18 meters, cutting
-              reaction time by 65%.</li>
-            <li><strong>Council Engineering Fix:</strong> Install high-output 4000K solar LED luminaires and solar
-              reflective cat's eyes.</li>
-            <li><strong>Driver Takeaway:</strong> Never overdrive your headlight beam; dip within 200m of oncoming
-              vehicles.
-            </li>
+            <li><strong>Why It's Risky:</strong> Without streetlamps, headlights only reach a short distance ahead, leaving less time to spot sharp bends, cyclists, or pedestrians.</li>
+            <li><strong>How Councils Help:</strong> Fitting bright solar streetlights and glowing road studs along unlit country bends.</li>
+            <li><strong>Simple Driver Tip:</strong> Ease off the gas after dark and dip your main beam early when another car approaches.</li>
           </ul>
           <div class="awareness-card-stat">
-            Council Target: Priority illumination for unlit carriageway bends.
+            ✨ Best Fix: Brighter bends &amp; reflective road studs
           </div>
         </div>
 
-        <!-- Card 2: Wet Surface & HFST -->
+        <!-- Card 2: Rainy & Slippery Roads -->
         <div class="awareness-card">
           <div class="awareness-card-header-row">
             <span class="awareness-card-icon">🌧️</span>
-            <span class="awareness-kpi-badge">2.1x Skidding Rate</span>
+            <span class="awareness-kpi-badge">2× More Skidding</span>
           </div>
-          <h3>2. Wet Asphalt &amp; Anti-Skid Grip</h3>
+          <h3>2. Rainy &amp; Slippery Surfaces</h3>
           <ul class="awareness-bullet-list">
-            <li><strong>The Hazard:</strong> Rainwater creates a micro-film causing tire aquaplaning, halving friction
-              from
-              &mu; = 0.72 to &mu; = 0.35.</li>
-            <li><strong>Council Engineering Fix:</strong> Apply High-Friction Surface Treatment (HFST) resin dressing +
-              clearance of drainage gullies.</li>
-            <li><strong>Driver Takeaway:</strong> Double following headway to at least 4 seconds; steer gently if wheels
-              aquaplane.</li>
+            <li><strong>Why It's Risky:</strong> Standing rainwater sits under tyres, cutting grip in half and making stopping distances much longer.</li>
+            <li><strong>How Councils Help:</strong> Laying special high-grip road surfaces before bends and keeping roadside drains clear.</li>
+            <li><strong>Simple Driver Tip:</strong> Leave at least double your normal gap behind the car ahead and avoid harsh steering through puddles.</li>
           </ul>
           <div class="awareness-card-stat">
-            Council Target: HFST resurfacing at approach zones to roundabouts and signals.
+            ✨ Best Fix: Extra-grip road surfacing &amp; clear drains
           </div>
         </div>
 
-        <!-- Card 3: Speed Lethality -->
+        <!-- Card 3: Speed & Stopping Room -->
         <div class="awareness-card">
           <div class="awareness-card-header-row">
             <span class="awareness-card-icon">⚡</span>
-            <span class="awareness-kpi-badge">4x Kinetic Energy</span>
+            <span class="awareness-kpi-badge">Faster = Harder Hit</span>
           </div>
-          <h3>3. Kinetic Energy &amp; Speed Curvature</h3>
+          <h3>3. Speed &amp; Stopping Distance</h3>
           <ul class="awareness-bullet-list">
-            <li><strong>The Hazard:</strong> Kinetic energy quadruples when speed doubles (E = &frac12;mv&sup2;). 60 mph
-              impacts are 2.4x more lethal than 30 mph.</li>
-            <li><strong>Council Engineering Fix:</strong> Deploy Average Speed Cameras (SPECS) corridors and
-              Vehicle-Activated Speed (VAS) signs.</li>
-            <li><strong>Driver Takeaway:</strong> Speed limits are statutory ceilings, not safety targets in rain or
-              darkness.</li>
+            <li><strong>Why It's Risky:</strong> Every extra 10 mph sharply shrinks your time to brake — a crash at 60 mph hits many times harder than at 30 mph.</li>
+            <li><strong>How Councils Help:</strong> Installing average-speed cameras and flashing "Slow Down" warning signs on fast country routes.</li>
+            <li><strong>Simple Driver Tip:</strong> Treat the speed sign as a maximum for dry, bright days — always drive slower in rain, mist, or dark.</li>
           </ul>
           <div class="awareness-card-stat">
-            Council Target: Continuous speed moderation corridors on rural single carriageways.
+            ✨ Best Fix: Speed cameras &amp; smart slow-down signs
           </div>
         </div>
 
-        <!-- Card 4: Junction Conflicts -->
+        <!-- Card 4: Busy Junctions & Turns -->
         <div class="awareness-card">
           <div class="awareness-card-header-row">
             <span class="awareness-card-icon">🛑</span>
-            <span class="awareness-kpi-badge">62.4% Collision Share</span>
+            <span class="awareness-kpi-badge">Most Common Crash Spot</span>
           </div>
-          <h3>4. Junctions &amp; Staggered Turning Conflicts</h3>
+          <h3>4. Busy Junctions &amp; Side Turns</h3>
           <ul class="awareness-bullet-list">
-            <li><strong>The Hazard:</strong> T-Junctions and crossroads produce severe right-angle T-bone impacts due to
-              restricted sightlines.</li>
-            <li><strong>Council Engineering Fix:</strong> Convert priority junctions into compact mini-roundabouts and
-              prune
-              obscuring vegetation.</li>
-            <li><strong>Driver Takeaway:</strong> Execute a double "Look Twice for Bikes" sweep before crossing oncoming
-              traffic.</li>
+            <li><strong>Why It's Risky:</strong> Crossroads and side streets cause sudden side collisions when tall hedges, fences, or parked vans block your view.</li>
+            <li><strong>How Councils Help:</strong> Replacing awkward crossroads with easy mini-roundabouts and trimming back overgrown bushes.</li>
+            <li><strong>Simple Driver Tip:</strong> Always pause and look twice — especially for cyclists and motorbikes — before pulling out or turning right.</li>
           </ul>
           <div class="awareness-card-stat">
-            Council Target: Roundabout conversions at high-severity collision blackspots.
+            ✨ Best Fix: Clear sightlines &amp; mini-roundabouts
           </div>
         </div>
 
-        <!-- Card 5: Fog Obscuration -->
+        <!-- Card 5: Dense Fog & Misty Roads -->
         <div class="awareness-card">
           <div class="awareness-card-header-row">
             <span class="awareness-card-icon">🌫️</span>
-            <span class="awareness-kpi-badge">Multi-Car Pileups</span>
+            <span class="awareness-kpi-badge">Low Visibility Danger</span>
           </div>
-          <h3>5. Fog Obscuration &amp; Spatial Disorientation</h3>
+          <h3>5. Thick Fog &amp; Misty Mornings</h3>
           <ul class="awareness-bullet-list">
-            <li><strong>The Hazard:</strong> Dense fog creates visual deception of distance, leading drivers to tailgate
-              at
-              high speeds until impact.</li>
-            <li><strong>Council Engineering Fix:</strong> Variable Message Signs (VMS) with automated radar speed
-              warnings
-              during fog events.</li>
-            <li><strong>Driver Takeaway:</strong> Use dedicated fog lights; disengage cruise control immediately in mist
-              or
-              fog.</li>
+            <li><strong>Why It's Risky:</strong> Heavy mist tricks your eyes into thinking cars ahead are farther away, leading to late braking and multi-car bumps.</li>
+            <li><strong>How Councils Help:</strong> Overhead motorway signs that automatically flash slower advisory speeds whenever fog builds up.</li>
+            <li><strong>Simple Driver Tip:</strong> Switch on your fog lights, turn off cruise control, and leave plenty of calm space ahead.</li>
           </ul>
           <div class="awareness-card-stat">
-            Council Target: Automated VMS advisory gantries on trunk corridors.
+            ✨ Best Fix: Live overhead fog warning signs
           </div>
         </div>
 
-        <!-- Card 6: Pedestrian & School Zones -->
+        <!-- Card 6: Schools & 20 mph Streets -->
         <div class="awareness-card">
           <div class="awareness-card-header-row">
             <span class="awareness-card-icon">🚶</span>
-            <span class="awareness-kpi-badge">85% Survival at 20 mph</span>
+            <span class="awareness-kpi-badge">Slower Saves Lives</span>
           </div>
-          <h3>6. Vulnerable Road Users &amp; 20 mph Zones</h3>
+          <h3>6. Schools, Crossings &amp; 20 mph Zones</h3>
           <ul class="awareness-bullet-list">
-            <li><strong>The Hazard:</strong> Pedestrian survival drops from 85% at 20 mph to below 15% at 40 mph vehicle
-              impact speed.</li>
-            <li><strong>Council Engineering Fix:</strong> Establish 20 mph school safety zones, raised pedestrian
-              tables,
-              and high-visibility zebra crossings.</li>
-            <li><strong>Driver Takeaway:</strong> Scan footpaths and anticipate pedestrian crossings around bus stops
-              and
-              school gates.</li>
+            <li><strong>Why It's Risky:</strong> Someone hit at 20 mph has an 85% chance of surviving, whereas at 40 mph survival drops below 15%.</li>
+            <li><strong>How Councils Help:</strong> Creating 20 mph school zones, bright raised zebra crossings, and safer pavements for families.</li>
+            <li><strong>Simple Driver Tip:</strong> Stay extra watchful near school gates, bus stops, and parked cars where children may step out.</li>
           </ul>
           <div class="awareness-card-stat">
-            Council Target: 20 mph school perimeter calming and raised crossings.
+            ✨ Best Fix: 20 mph school streets &amp; raised crossings
           </div>
         </div>
       </div>
 
-      <!-- Proven Council Engineering Intervention Matrix Table -->
+      <!-- Plain-English Council Safety Improvements Table -->
       <div class="card" id="section-intervention-matrix" style="margin-top: 2.5rem;">
         <div class="card-header">
-          <h2>Council Road Safety Intervention Matrix</h2>
-          <p>Comparative effectiveness of highway engineering countermeasures against primary STATS19 collision risk
-            factors.</p>
+          <h2>How Local Councils Make Roads Safer</h2>
+          <p>Simple improvements local councils build to prevent serious crashes in everyday danger spots.</p>
         </div>
         <div class="table-wrapper">
           <table class="data-table">
             <thead>
               <tr>
-                <th>Primary Road Hazard</th>
-                <th>STATS19 Relative Risk</th>
-                <th>Proven Council Engineering Countermeasure</th>
-                <th>Expected Casualty Reduction</th>
+                <th>Everyday Road Danger</th>
+                <th>How Much Riskier?</th>
+                <th>What the Council Upgrades</th>
+                <th>Expected Crash Drop</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td><strong>Unlit Rural Darkness</strong></td>
-                <td><span style="color:#C24134; font-weight:700;">3.2x Fatal Multiplier</span></td>
-                <td>High-Mast 4000K Solar LED Streetlights + Solar Cat's Eyes</td>
-                <td><span style="color:#2E7D56; font-weight:700;">-42% Night Casualties</span></td>
+                <td><strong>Dark Country Roads</strong></td>
+                <td><span style="color:#C15F3D; font-weight:700;">3.2× Higher Night Risk</span></td>
+                <td>Bright Solar Streetlights &amp; Glowing Road Studs</td>
+                <td><span style="color:#289E6B; font-weight:700;">42% Fewer Night Crashes</span></td>
               </tr>
               <tr>
-                <td><strong>Wet / Icy Road Surface</strong></td>
-                <td><span style="color:#C24134; font-weight:700;">2.1x Skidding Frequency</span></td>
-                <td>High-Friction Surface Treatment (HFST) Resin &amp; Drainage Clearing</td>
-                <td><span style="color:#2E7D56; font-weight:700;">-50% Wet Skid Accidents</span></td>
+                <td><strong>Wet &amp; Slippery Surfaces</strong></td>
+                <td><span style="color:#C15F3D; font-weight:700;">2.1× More Skidding</span></td>
+                <td>Extra-Grip Road Coating &amp; Clear Roadside Drains</td>
+                <td><span style="color:#289E6B; font-weight:700;">50% Fewer Wet Skids</span></td>
               </tr>
               <tr>
-                <td><strong>60 mph Single Carriageway</strong></td>
-                <td><span style="color:#C24134; font-weight:700;">2.4x Lethality vs 30 mph</span></td>
-                <td>Average Speed Enforcement Cameras (SPECS) &amp; Gateway Signs</td>
-                <td><span style="color:#2E7D56; font-weight:700;">-35% Severe Casualties</span></td>
+                <td><strong>Fast 60 mph Country Routes</strong></td>
+                <td><span style="color:#C15F3D; font-weight:700;">2.4× Deadlier vs 30 mph</span></td>
+                <td>Average-Speed Cameras &amp; Flashing Warning Signs</td>
+                <td><span style="color:#289E6B; font-weight:700;">35% Fewer Severe Crashes</span></td>
               </tr>
               <tr>
-                <td><strong>Priority T-Junctions / Crossroads</strong></td>
-                <td><span style="color:#B5742A; font-weight:700;">62.4% National Share</span></td>
-                <td>Mini-Roundabout Conversion &amp; Sightline Vegetation Pruning</td>
-                <td><span style="color:#2E7D56; font-weight:700;">-45% Right-Turn Collisions</span></td>
+                <td><strong>Blind Crossroads &amp; Side Turns</strong></td>
+                <td><span style="color:#C15F3D; font-weight:700;">62.4% of All Crashes</span></td>
+                <td>Simple Mini-Roundabouts &amp; Clear Hedge Trimming</td>
+                <td><span style="color:#289E6B; font-weight:700;">45% Fewer Turning Crashes</span></td>
               </tr>
               <tr>
-                <td><strong>High-Speed Highway Tailgating</strong></td>
-                <td><span style="color:#B5742A; font-weight:700;">Pileup Hazard</span></td>
-                <td>Variable Message Signs (VMS) with Automated Radar Fog Warnings</td>
-                <td><span style="color:#2E7D56; font-weight:700;">-38% Fog Pileups</span></td>
+                <td><strong>Thick Fog on Fast Roads</strong></td>
+                <td><span style="color:#C15F3D; font-weight:700;">Multi-Car Pileups</span></td>
+                <td>Automatic Overhead Fog Speed Warnings</td>
+                <td><span style="color:#289E6B; font-weight:700;">38% Fewer Fog Collisions</span></td>
               </tr>
               <tr>
-                <td><strong>Urban Residential &amp; School Zones</strong></td>
-                <td><span style="color:#C24134; font-weight:700;">Severe Child Vulnerability</span></td>
-                <td>20 mph Speed Limit Zones, Raised Zebra Tables &amp; Chicanes</td>
-                <td><span style="color:#2E7D56; font-weight:700;">-60% Pedestrian Fatalities</span></td>
+                <td><strong>School Streets &amp; Crossings</strong></td>
+                <td><span style="color:#C15F3D; font-weight:700;">High Pedestrian Risk</span></td>
+                <td>20 mph Zones, Raised Zebra Crossings &amp; Traffic Calming</td>
+                <td><span style="color:#289E6B; font-weight:700;">60% Fewer Pedestrian Deaths</span></td>
               </tr>
             </tbody>
           </table>
@@ -305,12 +284,24 @@
         <div class="header-actions">
           <!-- Theme Selector -->
           <select id="theme-selector" class="theme-select" title="Change Visual UI Theme">
-            <option value="claude" selected>🏛️ Claude Warm (Default)</option>
+            <option value="extej-light" selected>☀️ Gradient Light (Default)</option>
+            <option value="extej-dark">🌑 Obsidian Dark</option>
+            <option value="claude">🏛️ Claude Warm</option>
             <option value="claude-dark">☕ Claude Dark</option>
             <option value="titanium">✨ Titanium Glass</option>
             <option value="cyber">⚡ Cyber Command</option>
             <option value="emerald">🛡️ Emerald Safety</option>
           </select>
+
+          <!-- Officer Name & Sign Out -->
+          <div id="auth-status-indicator" class="auth-status-indicator">
+            <div class="officer-avatar-badge" id="logged-avatar-badge">🛡️</div>
+            <strong id="logged-officer-name">Road Safety Officer</strong>
+            <button type="button" id="auth-signin-btn" class="officer-action-btn"
+              onclick="AuthPortal.openLoginModal()">Sign In</button>
+            <button type="button" id="auth-logout-btn" class="officer-action-btn" style="display: none;"
+              onclick="AuthPortal.logout()">Sign Out</button>
+          </div>
         </div>
       </div>
     </header>
@@ -376,8 +367,8 @@
             </div>
 
             <form id="risk-form" onsubmit="event.preventDefault(); evaluateRisk(); return false;">
-              <div class="form-group" style="display: none;" id="model-select-group">
-                <label for="model_select">Serving ML Model</label>
+              <div class="form-group" id="model-select-group">
+                <label for="model_select">Serving ML Model (Trained on STATS19)</label>
                 <select id="model_select"></select>
               </div>
 
@@ -473,19 +464,6 @@
                   <p class="p-action">Configure road, weather, light, and junction parameters, then click <strong>"⚡ Evaluate Collision Risk"</strong> to compute casualty severity risk.</p>
                 </div>
               </div>
-              <button type="button" class="btn btn-secondary btn-simulate-fix" id="btn-simulate-fix"
-                style="width: 100%; margin-top: 0.85rem; display: none;"
-                title="Automatically apply safety interventions and evaluate risk drop">
-                <span>✨ Simulate Council Safety Fix (Mitigate Risk)</span>
-              </button>
-            </div>
-
-            <!-- SHAP Factor Breakdown -->
-            <div class="shap-section">
-              <h3>Top Risk Factor Contributions (SHAP)</h3>
-              <ul id="shap-list" class="shap-list">
-                <li class="empty-state">Configure parameters and click "⚡ Evaluate Collision Risk" to inspect explainability factors.</li>
-              </ul>
             </div>
           </div>
         </div>
@@ -536,26 +514,30 @@
       <div id="eda-gallery" class="tab-content">
         <div class="card">
           <div class="card-header">
-            <h2>Exploratory Data Analysis (EDA) &amp; Publication Charts</h2>
-            <p>Statistical distribution figures generated from 101,525 DfT STATS19 collision records using Matplotlib
-              &amp; Seaborn.</p>
+            <h2>Exploratory Data Analysis (EDA) &amp; Live Dataset Telemetry</h2>
+            <p id="eda-subtitle">Interactive statistical distributions computed dynamically from DfT STATS19 collision records.</p>
+          </div>
+
+          <div class="stats-cards-row" id="eda-summary-cards">
+            <!-- Dynamic KPI cards rendered via JS from /api/collisions/eda -->
           </div>
 
           <div class="eda-gallery-grid">
             <div class="eda-card">
               <div class="eda-card-header">
                 <h3>1. STATS19 Collision Severity Distribution</h3>
-                <span class="badge badge-dataset">3-Class vs. Binary Target</span>
+                <span class="badge badge-dataset">3-Class &amp; Binary Target</span>
               </div>
               <div class="eda-image-container">
+                <div id="eda-severity-chart" class="eda-plotly-box"></div>
                 <img src="/reports/visualizations/severity_distribution.png" alt="Collision Severity Distribution"
-                  class="eda-plot-img">
+                  class="eda-plot-img eda-static-fallback" style="display: none;">
               </div>
-              <div class="eda-caption">
-                <p><strong>Key Insight:</strong> High-severity collisions (Fatal + Serious) constitute
-                  <strong>26.2%</strong> of all incidents, representing significant class imbalance compared to slight
-                  incidents (73.8%).
-                </p>
+              <div class="eda-caption" id="eda-caption-severity">
+                <div class="eda-insight-heading">Key Insights — Casualty Severity Split</div>
+                <ul class="eda-insight-list">
+                  <li><strong>Class Imbalance:</strong> Loading STATS19 severity distribution...</li>
+                </ul>
               </div>
             </div>
 
@@ -565,29 +547,49 @@
                 <span class="badge badge-dataset">Severe Collision Rate Matrix (%)</span>
               </div>
               <div class="eda-image-container">
+                <div id="eda-heatmap-chart" class="eda-plotly-box eda-plotly-box--tall"></div>
                 <img src="/reports/visualizations/weather_light_heatmap.png" alt="Weather and Light Risk Heatmap"
-                  class="eda-plot-img">
+                  class="eda-plot-img eda-static-fallback" style="display: none;">
               </div>
-              <div class="eda-caption">
-                <p><strong>Key Insight:</strong> Darkness without street lighting combined with inclement weather
-                  (snow/rain with high winds) drives severe collision rates upward to <strong>40%+</strong>, verified by
-                  &chi;<sup>2</sup> significance.</p>
+              <div class="eda-caption" id="eda-caption-heatmap">
+                <div class="eda-insight-heading">Key Insights — Weather &amp; Lighting Interaction</div>
+                <ul class="eda-insight-list">
+                  <li><strong>Environmental Elevation:</strong> Loading cross-factor severity matrix...</li>
+                </ul>
               </div>
             </div>
 
             <div class="eda-card">
               <div class="eda-card-header">
-                <h3>3. Speed Limit Collision Volume vs. Severity Rate Curve</h3>
+                <h3>3. Speed Limit Collision Volume vs. Severity Rate</h3>
                 <span class="badge badge-dataset">Volume vs. Lethality Dual-Axis</span>
               </div>
               <div class="eda-image-container">
+                <div id="eda-speed-chart" class="eda-plotly-box"></div>
                 <img src="/reports/visualizations/speed_limit_risk_distribution.png" alt="Speed Limit Risk Distribution"
-                  class="eda-plot-img">
+                  class="eda-plot-img eda-static-fallback" style="display: none;">
               </div>
-              <div class="eda-caption">
-                <p><strong>Key Insight:</strong> While 30 mph roads experience the highest raw collision count (~60k),
-                  60 mph and 70 mph rural carriageways yield exponentially higher severe casualty proportions (&gt;38%).
-                </p>
+              <div class="eda-caption" id="eda-caption-speed">
+                <div class="eda-insight-heading">Key Insights — Speed Volume vs. Lethality</div>
+                <ul class="eda-insight-list">
+                  <li><strong>Speed Trend:</strong> Loading speed limit collision curve...</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="eda-card">
+              <div class="eda-card-header">
+                <h3>4. Highway / Road Type Severity Breakdown</h3>
+                <span class="badge badge-dataset">Live STATS19 Grouping</span>
+              </div>
+              <div class="eda-image-container">
+                <div id="eda-roadtype-chart" class="eda-plotly-box"></div>
+              </div>
+              <div class="eda-caption" id="eda-caption-roadtype">
+                <div class="eda-insight-heading">Key Insights — Highway Geometry &amp; Risk</div>
+                <ul class="eda-insight-list">
+                  <li><strong>Road Classifications:</strong> Loading UK road type severity breakdown...</li>
+                </ul>
               </div>
             </div>
           </div>
@@ -599,8 +601,7 @@
         <div class="card">
           <div class="card-header">
             <h2>Chi-Square Test of Independence (&chi;<sup>2</sup>)</h2>
-            <p>Testing statistical independence between collision severity and environmental factors (Weather &amp;
-              Light conditions).</p>
+            <p>Testing statistical independence between collision severity and all 4 environmental &amp; highway factors (Weather, Light, Road Type, Junction Detail).</p>
           </div>
 
           <div class="stats-cards-row" id="chi-summary-cards">
@@ -609,12 +610,59 @@
 
           <div class="chi-charts-grid">
             <div class="card chart-subcard">
-              <h3>Weather Conditions Contingency Table &amp; Risk Rates</h3>
-              <div id="weather-chart" style="width: 100%; height: 380px;"></div>
+              <div class="chart-subcard-header">
+                <div>
+                  <h3>1. Weather Conditions Risk Rates</h3>
+                  <p class="chart-subcard-sub">Sorted highest to lowest vs. national baseline</p>
+                </div>
+                <span class="badge badge-dataset" id="weather-peak-badge">Weather Factor</span>
+              </div>
+              <div class="chi-plot-frame">
+                <div id="weather-chart" style="width: 100%; height: 380px;"></div>
+              </div>
+              <div class="chi-chart-footer" id="weather-footer">Loading contingency insight...</div>
             </div>
+
             <div class="card chart-subcard">
-              <h3>Light Conditions Contingency Table &amp; Risk Rates</h3>
-              <div id="light-chart" style="width: 100%; height: 380px;"></div>
+              <div class="chart-subcard-header">
+                <div>
+                  <h3>2. Light Conditions Risk Rates</h3>
+                  <p class="chart-subcard-sub">Streetlighting impact on casualty severity</p>
+                </div>
+                <span class="badge badge-dataset" id="light-peak-badge">Lighting Factor</span>
+              </div>
+              <div class="chi-plot-frame">
+                <div id="light-chart" style="width: 100%; height: 380px;"></div>
+              </div>
+              <div class="chi-chart-footer" id="light-footer">Loading contingency insight...</div>
+            </div>
+
+            <div class="card chart-subcard">
+              <div class="chart-subcard-header">
+                <div>
+                  <h3>3. Road Type Risk Rates</h3>
+                  <p class="chart-subcard-sub">Highway classification vs. severity share</p>
+                </div>
+                <span class="badge badge-dataset" id="road-type-peak-badge">Road Classification</span>
+              </div>
+              <div class="chi-plot-frame">
+                <div id="road-type-chart" style="width: 100%; height: 380px;"></div>
+              </div>
+              <div class="chi-chart-footer" id="road-type-footer">Loading contingency insight...</div>
+            </div>
+
+            <div class="card chart-subcard">
+              <div class="chart-subcard-header">
+                <div>
+                  <h3>4. Junction Detail Risk Rates</h3>
+                  <p class="chart-subcard-sub">Turning geometry and conflict-point risk</p>
+                </div>
+                <span class="badge badge-dataset" id="junction-peak-badge">Junction Geometry</span>
+              </div>
+              <div class="chi-plot-frame">
+                <div id="junction-chart" style="width: 100%; height: 380px;"></div>
+              </div>
+              <div class="chi-chart-footer" id="junction-footer">Loading contingency insight...</div>
             </div>
           </div>
         </div>
@@ -623,12 +671,25 @@
       <!-- TAB 5: ML Model Benchmarks -->
       <div id="model-benchmarks" class="tab-content">
         <div class="card">
-          <div class="card-header">
-            <h2>Machine Learning Models vs. Non-ML Baselines Benchmark</h2>
-            <p>Evaluation using Precision@K and Recall@K ($K=25$) alongside ROC-AUC and 95% Bootstrapped Confidence
-              Intervals.</p>
+          <div class="card-header flex-between">
+            <div>
+              <h2>Machine Learning Models vs. Non-ML Baselines Benchmark</h2>
+              <p>Trained on UK DfT STATS19 records: Logistic Regression, Random Forest, Decision Tree, and XGBoost evaluated with ROC-AUC, Precision@K, Recall@K &amp; 95% Bootstrapped CIs.</p>
+            </div>
+            <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+              <label for="benchmark-k-select" style="font-size: 0.85rem; font-weight: 600;">Target K:</label>
+              <select id="benchmark-k-select" class="theme-select" title="Select Precision@K and Recall@K threshold">
+                <option value="20">K = 20</option>
+                <option value="25" selected>K = 25</option>
+                <option value="30">K = 30</option>
+              </select>
+              <button type="button" class="btn btn-secondary" id="retrain-models-btn" style="display: none;">
+                🔄 Retrain All 4 Models
+              </button>
+            </div>
           </div>
 
+          <div id="retrain-status-msg" style="margin-bottom: 1rem; font-size: 0.88rem; display: none;"></div>
           <div id="benchmark-chart" style="width: 100%; height: 360px; margin-bottom: 2rem;"></div>
 
           <div class="table-wrapper">
@@ -637,10 +698,10 @@
                 <tr>
                   <th>Model Name</th>
                   <th>ROC-AUC</th>
-                  <th>Precision@25</th>
-                  <th>Precision@25 (95% CI)</th>
-                  <th>Recall@25</th>
-                  <th>Recall@25 (95% CI)</th>
+                  <th>Precision@<span id="benchmark-k-header-p">25</span></th>
+                  <th>Precision@K (95% CI)</th>
+                  <th>Recall@<span id="benchmark-k-header-r">25</span></th>
+                  <th>Recall@K (95% CI)</th>
                   <th>F1-Score</th>
                   <th>Accuracy</th>
                 </tr>
@@ -659,23 +720,29 @@
           <div class="card-header flex-between">
             <div>
               <h2>SQL Database Query Audit Logs</h2>
-              <p>SQLite logging record of all queries executed by council road safety officers.</p>
+              <p>Authenticated SQLite audit trail of risk predictions executed by Road Safety Officers.</p>
             </div>
-            <button class="btn btn-secondary" id="refresh-logs-btn">🔄 Refresh Logs</button>
+            <div style="display: flex; gap: 0.65rem; flex-wrap: wrap;">
+              <button type="button" class="btn btn-secondary" id="export-logs-csv-btn">📥 Export Audit CSV</button>
+              <button type="button" class="btn btn-secondary" id="refresh-logs-btn">🔄 Refresh Logs</button>
+            </div>
           </div>
 
-          <div class="table-wrapper">
+          <div class="table-wrapper" id="audit-logs-table-wrap">
             <table class="data-table" id="logs-table">
               <thead>
                 <tr>
                   <th>ID</th>
                   <th>Timestamp</th>
+                  <th>Officer ID / Email</th>
+                  <th>Model</th>
                   <th>Road Type</th>
                   <th>Junction</th>
                   <th>Weather</th>
                   <th>Light</th>
                   <th>Speed Limit</th>
                   <th>Predicted Risk</th>
+                  <th>Multiplier</th>
                   <th>Category</th>
                   <th>Matches</th>
                 </tr>
@@ -690,79 +757,59 @@
     </main>
 
     <footer class="app-footer">
-      <p>Academic Project Document — Accident Severity Flagger for UK Road Safety Officers | Student: Kunche Abhishek
-      </p>
+      <p>Academic Project Document — Accident Severity Flagger for UK Road Safety Officers | Student: Kunche Abhishek</p>
     </footer>
   </div>
 
   <!-- ========================================================================
-       OFFICER LOGIN CREDENTIALS MODAL (With Quick-Fill Demo Roles)
+       ROAD SAFETY OFFICER AUTHENTICATION MODAL (Sign In Only; No Public Signup)
        ======================================================================== -->
   <div id="login-modal-overlay" class="login-modal-overlay" style="display: none;">
     <div class="login-modal-card">
       <div class="login-modal-header">
         <div>
-          <h2>Officer Authentication Portal</h2>
-          <p>Sign in to access live road risk flagging and council intervention shortlisting.</p>
+          <h2 id="login-modal-title">Road Safety Officer Sign In</h2>
+          <p id="login-modal-subtitle">Authorized Road Safety Officers only. Enter your assigned Officer ID and password.</p>
         </div>
         <button type="button" class="login-modal-close" id="login-modal-close"
           onclick="AuthPortal.closeLoginModal()">&times;</button>
       </div>
 
       <div class="login-modal-body">
-        <!-- Quick 1-Click Demo Account Roles -->
-        <div class="demo-accounts-section">
-          <div class="demo-accounts-label">
-            <span>⚡ 1-Click Demo Quick-Fill Roles:</span>
-          </div>
-          <div class="demo-accounts-grid">
-            <button type="button" class="demo-account-chip" data-account="officer" title="Click to fill credentials">
-              <span class="chip-role">🛡️ Senior Safety Officer</span>
-              <span class="chip-email">officer@dft.gov.uk</span>
-            </button>
-            <button type="button" class="demo-account-chip" data-account="planner" title="Click to fill credentials">
-              <span class="chip-role">🏛️ Council Planner</span>
-              <span class="chip-email">planner@council.gov.uk</span>
-            </button>
-            <button type="button" class="demo-account-chip" data-account="scientist" title="Click to fill credentials">
-              <span class="chip-role">🔬 Lead ML Auditor</span>
-              <span class="chip-email">scientist@stats19.uk</span>
-            </button>
-            <button type="button" class="demo-account-chip" data-account="guest" title="Click to fill credentials">
-              <span class="chip-role">👤 Public Observer</span>
-              <span class="chip-email">guest@roadsafety.org</span>
-            </button>
-          </div>
-        </div>
-
         <form id="officer-login-form">
           <div class="login-input-group">
-            <label for="login-email">Official Email Address</label>
-            <input type="email" id="login-email" class="login-input" placeholder="e.g., officer@dft.gov.uk"
-              value="officer@dft.gov.uk" required>
+            <label for="login-officer-id">Officer ID</label>
+            <input type="text" id="login-officer-id" class="login-input" placeholder="Enter your Officer ID (e.g., RSO-1001)"
+              autocomplete="username" required>
           </div>
 
           <div class="login-input-group">
-            <label for="login-password">Access Passcode</label>
-            <input type="password" id="login-password" class="login-input" placeholder="Enter password"
-              value="safety2026" required>
+            <label for="login-password">Password</label>
+            <input type="password" id="login-password" class="login-input" placeholder="Enter your password"
+              autocomplete="current-password" required>
           </div>
 
           <div id="login-status-msg" style="margin-bottom: 1rem; font-size: 0.88rem; min-height: 20px;"></div>
 
           <button type="submit" class="btn-login-submit" id="login-submit-btn">
-            Authenticate &amp; Enter Portal &rarr;
+            Sign In &rarr;
           </button>
         </form>
+
+        <div class="officer-modal-note">
+          <span>Accounts &amp; passwords are managed exclusively by Administrators.</span>
+          <a href="/admin">Admin Portal &rarr;</a>
+        </div>
       </div>
     </div>
   </div>
 
   <!-- Modular Scripts -->
-  <script src="js/sound_fx.js?v=20261126_4"></script>
-  <script src="js/auth.js?v=20261126_4"></script>
-  <script src="js/dataset_bundle.js?v=20261126_4"></script>
-  <script src="js/app.js?v=20261126_4"></script>
+  <script src="js/sound_fx.js?v=20261129_18"></script>
+  <script src="js/auth.js?v=20261129_18"></script>
+  <script src="js/dataset_bundle.js?v=20261129_18"></script>
+  <script src="js/app.js?v=20261129_18"></script>
+  <script src="js/command_palette.js?v=20261129_18"></script>
 </body>
 
 </html>

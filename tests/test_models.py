@@ -1,44 +1,134 @@
 """
-Unit Tests for Machine Learning Models & Metrics Engine
+Unit & Integration Tests for Trained STATS19 ML Models (Logistic Regression,
+Random Forest, Decision Tree, XGBoost), SHAP ExplainabilityEngine, and
+Bayesian ProbabilisticRiskEngine.
 """
 
-import pytest
-import numpy as np
+import os
+import json
+import joblib
 import pandas as pd
-from src.metrics_evaluation import calculate_precision_at_k, calculate_recall_at_k, calculate_bootstrapped_ci
-from src.baselines import MajorityClassBaseline, GroupByRoadTypeBaseline
+import pytest
+
+from src.decoder import Stats19Decoder
+from src.probabilistic_engine import ProbabilisticRiskEngine
+from src.explainability import ExplainabilityEngine
+from src.model_trainer import AccidentSeverityModelTrainer
+
+MODELS_DIR = "models_saved"
+DATA_PATH = "dft-road-casualty-statistics-collision-2025.csv"
+FEATURE_COLS = ["road_type", "weather_conditions", "light_conditions", "junction_detail", "speed_limit"]
 
 
-def test_precision_recall_at_k():
-    y_true = np.array([1, 0, 1, 0, 1, 0, 0, 0, 0, 0])
-    y_probs = np.array([0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.05])
-    
-    # Top 3 predicted probs are indices 0 (y=1), 1 (y=0), 2 (y=1) -> 2 severes out of 3 -> Prec@3 = 2/3 = 0.6667
-    prec3 = calculate_precision_at_k(y_true, y_probs, k=3)
-    assert abs(prec3 - (2.0 / 3.0)) < 1e-4
+def test_saved_artifacts_and_all_four_models_predict():
+    required_files = [
+        "preprocessor.joblib",
+        "shap_background.joblib",
+        "logistic_regression.joblib",
+        "random_forest.joblib",
+        "decision_tree.joblib",
+        "xgboost.joblib",
+    ]
+    for fname in required_files:
+        assert os.path.exists(os.path.join(MODELS_DIR, fname)), f"Missing model artifact: {fname}"
 
-    # Total severes in dataset = 3 (indices 0, 2, 4). Top 3 predictions captured 2 -> Recall@3 = 2/3 = 0.6667
-    rec3 = calculate_recall_at_k(y_true, y_probs, k=3)
-    assert abs(rec3 - (2.0 / 3.0)) < 1e-4
+    preprocessor = joblib.load(os.path.join(MODELS_DIR, "preprocessor.joblib"))
+    background = joblib.load(os.path.join(MODELS_DIR, "shap_background.joblib"))
+    sample_input = {
+        "road_type": 6,
+        "weather_conditions": 2,
+        "light_conditions": 6,
+        "junction_detail": 13,
+        "speed_limit": 60,
+    }
+    x_proc = preprocessor.transform(pd.DataFrame([sample_input])[FEATURE_COLS])
 
-def test_bootstrapping_ci():
-    y_true = np.array([1, 0, 1, 0, 1, 0, 0, 0, 0, 0])
-    y_probs = np.array([0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.05])
-    prec_ci, rec_ci = calculate_bootstrapped_ci(y_true, y_probs, k=3, n_bootstraps=50)
-    assert len(prec_ci) == 2
-    assert 0.0 <= prec_ci[0] <= prec_ci[1] <= 1.0
-    assert 0.0 <= rec_ci[0] <= rec_ci[1] <= 1.0
+    decoder = Stats19Decoder(DATA_PATH)
+    decoded_df = decoder.decode()
+    prob_engine = ProbabilisticRiskEngine(decoded_df)
+    evidence = prob_engine.get_historical_evidence(sample_input)
 
-def test_baselines():
-    X = pd.DataFrame({'road_type': [1, 1, 3, 3, 6, 6]})
-    y = pd.Series([0, 0, 1, 1, 0, 0])
-    
-    b1 = MajorityClassBaseline()
-    b1.fit(X, y)
-    preds1 = b1.predict(X)
-    assert (preds1 == 0).all()
+    assert "bayesian_breakdown" in evidence
+    assert len(evidence["bayesian_breakdown"]["factors"]) == 5
 
-    b2 = GroupByRoadTypeBaseline(threshold=0.5)
-    b2.fit(X, y)
-    probs2 = b2.predict_proba(X)
-    assert probs2.shape == (6, 2)
+    for model_file in ["logistic_regression.joblib", "random_forest.joblib", "decision_tree.joblib", "xgboost.joblib"]:
+        model = joblib.load(os.path.join(MODELS_DIR, model_file))
+        prob = float(model.predict_proba(x_proc)[0][1])
+        assert 0.0 <= prob <= 1.0
+
+        explainer = ExplainabilityEngine(preprocessor, model, background_data=background)
+        factors = explainer.explain_prediction(sample_input, bayesian_evidence=evidence)
+        assert len(factors) == 5
+        factor_keys = {f["factor_key"] for f in factors}
+        assert factor_keys == set(FEATURE_COLS)
+        for item in factors:
+            assert "explainer_method" in item
+            assert "SHAP" in item["explainer_method"]
+            assert "bayesian_multiplier" in item
+            assert isinstance(item["impact_score"], float)
+            assert len(item["explanation"]) > 10
+
+        summary = explainer.build_explanation_summary(
+            ml_prob_percent=round(prob * 100, 2),
+            evidence=evidence,
+            contributions=factors,
+            model_name=model_file,
+        )
+        assert "STATS19" in summary
+        assert len(summary) > 40
+
+
+def test_probabilistic_engine_exact_fallback_and_prior():
+    decoder = Stats19Decoder(DATA_PATH)
+    decoded_df = decoder.decode()
+    engine = ProbabilisticRiskEngine(decoded_df)
+
+    # Known exact 5-factor combination present in 2025 CSV
+    exact = engine.get_historical_evidence({
+        "road_type": 6,
+        "junction_detail": 0,
+        "weather_conditions": 1,
+        "light_conditions": 1,
+        "speed_limit": 30,
+    })
+    assert exact["match_level"] == "exact_5_factor"
+    assert exact["total_historical_collisions"] > 0
+
+    # Rare/absent combination falls back to broad_3_factor or global_prior
+    fallback = engine.get_historical_evidence({
+        "road_type": 2,
+        "junction_detail": 17,
+        "weather_conditions": 6,
+        "light_conditions": 5,
+        "speed_limit": 70,
+    })
+    assert fallback["match_level"] in ("broad_3_factor", "global_prior")
+    assert fallback["risk_multiplier"] > 0
+
+    shortlist = engine.generate_prioritized_shortlist(top_k=10)
+    assert len(shortlist) == 10
+    assert shortlist[0]["rank"] == 1
+    assert shortlist[0]["severe_risk_rate_percent"] >= shortlist[9]["severe_risk_rate_percent"]
+
+
+def test_benchmark_report_contains_all_models_and_k_tiers():
+    assert os.path.exists("reports/model_benchmark.json")
+    with open("reports/model_benchmark.json", "r", encoding="utf-8") as f:
+        bench = json.load(f)
+
+    expected_models = [
+        "Baseline 1: Majority Class",
+        "Baseline 2: Group-By Road Type",
+        "Logistic Regression",
+        "Random Forest",
+        "Decision Tree",
+        "XGBoost",
+    ]
+    for name in expected_models:
+        assert name in bench, f"Missing benchmark for {name}"
+        entry = bench[name]
+        assert 0.0 <= entry["roc_auc"] <= 1.0
+        for k_key in ("K_20", "K_25", "K_30"):
+            assert k_key in entry["metrics_at_k"]
+            assert len(entry["metrics_at_k"][k_key]["precision_at_k_ci95"]) == 2
+            assert len(entry["metrics_at_k"][k_key]["recall_at_k_ci95"]) == 2

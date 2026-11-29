@@ -1,283 +1,397 @@
-/* ==========================================================================
-   Officer Authentication & View State Router
-   Handles login credentials, demo account quick-fill, session state,
-   and seamless transitions between Cinematic Landing Page and Main Portal.
-   ========================================================================== */
+/* ============================================================================
+   UK Road Safety Officer Flagger - Officer-Only Authentication Portal
+   Restricts dashboard access exclusively to active Officers provisioned by Admin.
+   ============================================================================ */
 
 const AuthPortal = (() => {
-  // Preconfigured Demo Credentials for Evaluators & Safety Officers
-  const DEMO_ACCOUNTS = {
-    officer: {
-      email: 'officer@dft.gov.uk',
-      pass: 'safety2026',
-      name: 'Kunche Abhishek',
-      role: 'Senior Road Safety Officer',
-      badge: 'DfT STATS19 Specialist',
-      warrantId: 'DFT-8492-UK',
-      authority: 'UK Department for Transport (DfT)',
-      clearance: 'Level 3 Statutory Road Safety & Engineering Access',
-      jurisdiction: 'National Highway Network & Strategic Road Network (SRN)',
-      verified: true
-    },
-    planner: {
-      email: 'planner@council.gov.uk',
-      pass: 'council2026',
-      name: 'Sarah Jenkins',
-      role: 'Council Transport Director',
-      badge: 'Intervention Allocator',
-      warrantId: 'CPA-3011-LHA',
-      authority: 'Local Highway Authority (LHA) Planning Directorate',
-      clearance: 'Council Capital Safety Works Sign-off Authority',
-      jurisdiction: 'Metropolitan & County Borough Carriageways',
-      verified: true
-    },
-    scientist: {
-      email: 'scientist@stats19.uk',
-      pass: 'audit2026',
-      name: 'Dr. David Evans',
-      role: 'Lead ML Data Scientist',
-      badge: 'Statistical Model Auditor',
-      warrantId: 'SAB-9924-STATS',
-      authority: 'DfT STATS19 Statistical Audit Review Board',
-      clearance: 'ML Benchmark & Probabilistic Inference Evaluator',
-      jurisdiction: 'National Casualty Empirical Database',
-      verified: true
-    },
-    guest: {
-      email: 'guest@roadsafety.org',
-      pass: 'guest2026',
-      name: 'Citizen Road Safety Auditor',
-      role: 'Public Safety Observer',
-      badge: 'Public Read-Only',
-      warrantId: 'PUB-1004-OBS',
-      authority: 'Vision Zero UK Public Transparency Portal',
-      clearance: 'Public Open-Data Inquiry Access',
-      jurisdiction: 'UK Public Road Safety Open Evidence',
-      verified: true
+  const TOKEN_KEY = 'stats19_officer_token';
+  const USER_KEY = 'stats19_officer_user';
+  const API_BASE_KEY = 'stats19_api_base';
+  const VIEW_KEY = 'stats19_active_view';
+
+  function getApiBase() {
+    const params = new URLSearchParams(window.location.search);
+    const apiParam = (params.get('api') || '').trim().replace(/\/+$/, '');
+    if (apiParam) {
+      localStorage.setItem(API_BASE_KEY, apiParam);
+      return apiParam;
     }
-  };
-
-  let currentUser = JSON.parse(localStorage.getItem('ROAD_SAFETY_USER')) || DEMO_ACCOUNTS.officer;
-
-  function init() {
-    bindEvents();
-    checkInitialView();
+    const custom = localStorage.getItem(API_BASE_KEY);
+    if (custom) return custom.replace(/\/+$/, '');
+    const host = (window.location.hostname || '').toLowerCase();
+    if (window.location.protocol === 'file:' || host.endsWith('.web.app') || host.endsWith('.firebaseapp.com')) {
+      return 'http://127.0.0.1:5000';
+    }
+    return '';
   }
 
-  function bindEvents() {
-    // Open login modal triggers
-    document.querySelectorAll('.open-login-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        openLoginModal();
-      });
-    });
+  function setApiBase(url) {
+    const clean = (url || '').trim().replace(/\/+$/, '');
+    if (!clean) {
+      localStorage.removeItem(API_BASE_KEY);
+    } else {
+      localStorage.setItem(API_BASE_KEY, clean);
+    }
+  }
 
-    // Close modal
-    const closeBtn = document.getElementById('login-modal-close');
-    const modal = document.getElementById('login-modal-overlay');
-    if (closeBtn) closeBtn.addEventListener('click', closeLoginModal);
-    if (modal) {
-      modal.addEventListener('click', (e) => {
-        if (e.target === modal) closeLoginModal();
-      });
+  function buildUrl(path) {
+    if (/^https?:\/\//i.test(path)) return path;
+    const base = getApiBase();
+    const normalized = path.startsWith('/') ? path : `/${path}`;
+    return `${base}${normalized}`;
+  }
+
+  function getToken() {
+    return sessionStorage.getItem(TOKEN_KEY) || '';
+  }
+
+  function getUser() {
+    try {
+      const raw = sessionStorage.getItem(USER_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveSession(token, user) {
+    if (token) sessionStorage.setItem(TOKEN_KEY, token);
+    if (user) sessionStorage.setItem(USER_KEY, JSON.stringify(user));
+  }
+
+  function clearSession() {
+    sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(USER_KEY);
+    sessionStorage.removeItem(VIEW_KEY);
+    sessionStorage.removeItem('stats19_active_tab');
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+  }
+
+  function isAuthenticated() {
+    const token = getToken();
+    const user = getUser();
+    return Boolean(token && user && user.is_active !== false && user.role === 'officer');
+  }
+
+  function isOfficer() {
+    const user = getUser();
+    if (!user) return false;
+    return Boolean(user.is_active !== false && user.role === 'officer');
+  }
+
+  function hasPermission(permission) {
+    const user = getUser();
+    if (!user || !isOfficer()) return false;
+    const perms = user.permissions;
+    if (perms && typeof perms === 'object' && permission in perms) {
+      return Boolean(perms[permission]);
+    }
+    return isOfficer();
+  }
+
+  async function apiFetch(path, options = {}) {
+    const url = buildUrl(path);
+    const headers = Object.assign({}, options.headers || {});
+    const token = getToken();
+    if (token && !headers.Authorization) {
+      headers.Authorization = `Bearer ${token}`;
     }
 
-    // Quick-fill credentials buttons
-    document.querySelectorAll('.demo-account-chip').forEach(chip => {
-      chip.addEventListener('click', () => {
-        const key = chip.getAttribute('data-account');
-        fillDemoAccount(key);
-      });
-    });
-
-    // Form submit
-    const form = document.getElementById('officer-login-form');
-    if (form) {
-      form.addEventListener('submit', (e) => {
-        e.preventDefault();
-        handleLogin();
-      });
+    let body = options.body;
+    if (body && typeof body === 'object' && !(body instanceof FormData)) {
+      headers['Content-Type'] = headers['Content-Type'] || 'application/json';
+      body = JSON.stringify(body);
     }
 
-    // View switcher buttons (Back to Landing / Go to Dashboard)
-    const btnToLanding = document.getElementById('nav-to-landing');
-    if (btnToLanding) {
-      btnToLanding.addEventListener('click', () => {
+    const fetchOpts = Object.assign({}, options, {
+      headers,
+      body,
+      credentials: url.startsWith('http') ? 'omit' : 'same-origin'
+    });
+
+    const response = await fetch(url, fetchOpts);
+    if ((response.status === 401 || response.status === 403) && !path.includes('/api/auth/login')) {
+      clearSession();
+      updateAuthUI();
+      if (document.getElementById('view-dashboard-page')?.style.display !== 'none') {
         showView('landing');
-      });
+        openLoginModal('Your session has expired or your officer account was deactivated. Please sign in again.');
+      }
     }
-
-    const btnToDashboard = document.getElementById('nav-to-dashboard');
-    if (btnToDashboard) {
-      btnToDashboard.addEventListener('click', () => {
-        showView('dashboard');
-      });
-    }
-
-    // Logout button
-    const logoutBtn = document.getElementById('officer-logout-btn');
-    if (logoutBtn) {
-      logoutBtn.addEventListener('click', () => {
-        logout();
-      });
-    }
+    return response;
   }
 
-  function openLoginModal() {
-    const modal = document.getElementById('login-modal-overlay');
-    if (!modal) return;
-    if (window.SoundFX && window.SoundFX.playClick) window.SoundFX.playClick();
-    modal.style.display = 'flex';
+  function setStatusMsg(text, type = 'info') {
+    const el = document.getElementById('login-status-msg');
+    if (!el) return;
+    if (!text) {
+      el.textContent = '';
+      el.style.color = '';
+      return;
+    }
+    const colors = {
+      error: '#C24134',
+      success: '#2E7D56',
+      info: '#5C544B'
+    };
+    el.textContent = text;
+    el.style.color = colors[type] || colors.info;
+    el.style.fontWeight = type === 'error' ? '600' : '500';
+  }
 
-    // Auto-focus email
-    const emailInput = document.getElementById('login-email');
-    if (emailInput) setTimeout(() => emailInput.focus(), 100);
+  function openLoginModal(optionalNotice = '') {
+    const overlay = document.getElementById('login-modal-overlay');
+    if (!overlay) return;
+    const idInput = document.getElementById('login-officer-id');
+    const passInput = document.getElementById('login-password');
+    if (passInput) passInput.value = '';
+    setStatusMsg(optionalNotice || '', optionalNotice ? 'info' : 'info');
+    overlay.style.display = 'flex';
+    setTimeout(() => idInput?.focus(), 60);
   }
 
   function closeLoginModal() {
-    const modal = document.getElementById('login-modal-overlay');
-    if (modal) modal.style.display = 'none';
+    const overlay = document.getElementById('login-modal-overlay');
+    if (overlay) overlay.style.display = 'none';
+    setStatusMsg('');
   }
 
-  function fillDemoAccount(accountKey) {
-    const acc = DEMO_ACCOUNTS[accountKey];
-    if (!acc) return;
-
-    const emailInput = document.getElementById('login-email');
-    const passInput = document.getElementById('login-password');
-    if (emailInput) emailInput.value = acc.email;
-    if (passInput) passInput.value = acc.pass;
-
-    if (window.SoundFX && window.SoundFX.playClick) window.SoundFX.playClick();
-
-    // Visual highlight on form
-    const formCard = document.querySelector('.login-modal-card');
-    if (formCard) {
-      formCard.style.borderColor = 'var(--accent-primary)';
-      setTimeout(() => formCard.style.borderColor = '', 600);
+  function openOrEnter() {
+    if (isAuthenticated()) {
+      showView('dashboard');
+    } else {
+      openLoginModal();
     }
   }
 
-  function handleLogin() {
-    const email = document.getElementById('login-email')?.value.trim();
-    const pass = document.getElementById('login-password')?.value;
-    const statusMsg = document.getElementById('login-status-msg');
+  async function handleSubmit(event) {
+    if (event) event.preventDefault();
+    const officerId = (document.getElementById('login-officer-id')?.value || '').trim().toUpperCase();
+    const password = document.getElementById('login-password')?.value || '';
     const submitBtn = document.getElementById('login-submit-btn');
 
-    if (!email || !pass) {
-      if (statusMsg) statusMsg.innerHTML = '<span style="color:#ef4444">Please enter email and password.</span>';
-      return;
+    if (!officerId || !password) {
+      setStatusMsg('Officer ID and password are required.', 'error');
+      return false;
     }
 
     if (submitBtn) {
       submitBtn.disabled = true;
-      submitBtn.innerText = 'Verifying Credentials...';
+      submitBtn.textContent = 'Verifying Officer Credentials...';
     }
+    setStatusMsg('Authenticating Officer ID against database...', 'info');
 
-    // Match against demo or authenticate
-    let matchedUser = Object.values(DEMO_ACCOUNTS).find(a => a.email.toLowerCase() === email.toLowerCase());
-    if (!matchedUser) {
-      matchedUser = {
-        email: email,
-        name: email.split('@')[0].toUpperCase(),
-        role: 'Authenticated Officer',
-        badge: 'UK Road Safety Portal'
-      };
-    }
+    try {
+      const res = await apiFetch('/api/auth/login', {
+        method: 'POST',
+        body: { officer_id: officerId, password }
+      });
+      const data = await res.json().catch(() => ({}));
 
-    setTimeout(() => {
-      currentUser = matchedUser;
-      localStorage.setItem('ROAD_SAFETY_USER', JSON.stringify(currentUser));
-
-      if (statusMsg) {
-        statusMsg.innerHTML = `<span style="color:#10b981">✓ Welcome, ${currentUser.name}! Entering Intelligence Portal...</span>`;
+      if (!res.ok) {
+        setStatusMsg(data.error || `Sign in failed (HTTP ${res.status}).`, 'error');
+        if (window.SoundFX) window.SoundFX.playError?.();
+        return false;
       }
 
-      if (window.SoundFX && window.SoundFX.playPresetChime) window.SoundFX.playPresetChime();
+      saveSession(data.token, data.user);
+      updateAuthUI();
+      setStatusMsg(`Signed in as ${data.user.name} (${data.user.officer_id})`, 'success');
+      if (window.SoundFX) window.SoundFX.playSuccess?.();
+
+      const passInput = document.getElementById('login-password');
+      if (passInput) passInput.value = '';
 
       setTimeout(() => {
         closeLoginModal();
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.innerText = 'Authenticate & Enter Portal ➔';
-        }
-        updateUserUI();
         showView('dashboard');
-      }, 250);
-    }, 150);
-  }
-
-  function logout() {
-    currentUser = DEMO_ACCOUNTS.officer;
-    localStorage.removeItem('ROAD_SAFETY_USER');
-    if (window.SoundFX && window.SoundFX.playClick) window.SoundFX.playClick();
-    updateUserUI();
-    showView('landing');
-  }
-
-  function updateUserUI() {
-    const nameEl = document.getElementById('logged-officer-name');
-    const roleEl = document.getElementById('logged-officer-role');
-    const authBadge = document.getElementById('auth-status-indicator');
-    const avatarBadge = document.getElementById('officer-avatar-badge');
-
-    const activeUser = currentUser || DEMO_ACCOUNTS.officer;
-    const parts = (activeUser && activeUser.name) ? activeUser.name.split(' ').filter(Boolean) : [];
-    const initials = parts.length > 1 ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase() : 'KA';
-
-    if (nameEl) nameEl.innerText = activeUser.name;
-    if (roleEl) roleEl.innerText = `${activeUser.role}`;
-    if (avatarBadge) avatarBadge.innerText = initials;
-    if (authBadge) authBadge.style.display = 'inline-flex';
-  }
-
-  function showView(viewName) {
-    const landingView = document.getElementById('view-landing-page');
-    const dashboardView = document.getElementById('view-dashboard-page');
-
-    if (viewName === 'landing') {
-      if (landingView) landingView.style.display = 'block';
-      if (dashboardView) dashboardView.style.display = 'none';
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } else {
-      if (landingView) landingView.style.display = 'none';
-      if (dashboardView) dashboardView.style.display = 'block';
-      window.scrollTo({ top: 0, behavior: 'instant' });
-      // Update conditions summary; keep risk at zero until user evaluates
-      if (window.updateConditionsSummary) window.updateConditionsSummary();
-      if (window.hasEvaluatedRisk && window.evaluateRisk) {
-        window.evaluateRisk();
-      } else if (window.renderZeroRiskState) {
-        window.renderZeroRiskState();
-      }
-      setTimeout(() => {
-        window.dispatchEvent(new Event('resize'));
-        if (typeof Plotly !== 'undefined') {
-          Plotly.Plots.resize('gauge-chart');
-          Plotly.Plots.resize('weather-chart');
-          Plotly.Plots.resize('light-chart');
-          Plotly.Plots.resize('benchmark-chart');
+        if (typeof window.onAuthStateChanged === 'function') {
+          window.onAuthStateChanged(data.user);
         }
-      }, 70);
+      }, 220);
+      return true;
+    } catch (err) {
+      console.error('Officer sign in error:', err);
+      setStatusMsg('Backend server unreachable. Start Flask via: python backend/app.py', 'error');
+      if (window.SoundFX) window.SoundFX.playError?.();
+      return false;
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = 'Sign In &rarr;';
+      }
     }
   }
 
-  function checkInitialView() {
-    updateUserUI();
-    // Default to Landing view if not explicitly in dashboard mode
+  async function logout() {
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Ignore transient network errors on logout
+    }
+    clearSession();
+    updateAuthUI();
     showView('landing');
+    if (window.SoundFX) window.SoundFX.playClick?.();
+    if (typeof window.onAuthStateChanged === 'function') {
+      window.onAuthStateChanged(null);
+    }
+  }
+
+  async function syncSessionWithBackend() {
+    const token = getToken();
+    if (!token) {
+      clearSession();
+      updateAuthUI();
+      return null;
+    }
+    try {
+      const res = await apiFetch('/api/auth/me');
+      if (res.ok) {
+        const data = await res.json();
+        if (data.authenticated && data.user && data.user.is_active !== false) {
+          saveSession(token, data.user);
+          updateAuthUI();
+          return data.user;
+        }
+      }
+      if (res.status === 401 || res.status === 403) {
+        clearSession();
+      }
+    } catch {
+      // Keep local view clean; API requests will still enforce backend validation
+    }
+    updateAuthUI();
+    return getUser();
+  }
+
+  function updateAuthUI() {
+    const user = getUser();
+    const authed = isAuthenticated();
+
+    const nameEl = document.getElementById('logged-officer-name');
+    const avatarEl = document.getElementById('logged-avatar-badge');
+    const signinBtn = document.getElementById('auth-signin-btn');
+    const logoutBtn = document.getElementById('auth-logout-btn');
+    const retrainBtn = document.getElementById('retrain-models-btn');
+    const exportShortlistBtn = document.getElementById('export-csv-btn');
+    const exportLogsBtn = document.getElementById('export-logs-csv-btn');
+    const refreshLogsBtn = document.getElementById('refresh-logs-btn');
+    const heroEnterBtn = document.getElementById('hero-enter-btn');
+
+    if (authed && user) {
+      if (nameEl) {
+        nameEl.textContent = user.name || user.officer_id || 'Officer';
+        nameEl.title = user.officer_id ? `${user.name} (${user.officer_id})` : (user.name || '');
+      }
+      if (avatarEl) avatarEl.textContent = '🛡️';
+      if (signinBtn) signinBtn.style.display = 'none';
+      if (logoutBtn) logoutBtn.style.display = 'inline-flex';
+    } else {
+      if (nameEl) nameEl.textContent = 'Officer Sign In';
+      if (avatarEl) avatarEl.textContent = '🔒';
+      if (signinBtn) signinBtn.style.display = 'inline-flex';
+      if (logoutBtn) logoutBtn.style.display = 'none';
+    }
+
+    if (heroEnterBtn) {
+      heroEnterBtn.innerHTML = '<span>OFFICER SIGN IN →</span>';
+    }
+
+    if (retrainBtn) retrainBtn.style.display = authed ? 'inline-flex' : 'none';
+    if (exportShortlistBtn) exportShortlistBtn.style.display = authed ? 'inline-flex' : 'none';
+    if (exportLogsBtn) exportLogsBtn.style.display = authed ? 'inline-flex' : 'none';
+    if (refreshLogsBtn) refreshLogsBtn.style.display = authed ? 'inline-flex' : 'none';
+  }
+
+  function showView(viewName) {
+    const landing = document.getElementById('view-landing-page');
+    const dashboard = document.getElementById('view-dashboard-page');
+    if (!landing || !dashboard) return;
+
+    if (viewName === 'dashboard' && !isAuthenticated()) {
+      landing.style.display = 'block';
+      dashboard.style.display = 'none';
+      sessionStorage.setItem(VIEW_KEY, 'landing');
+      openLoginModal('Sign in with your assigned Officer ID and password to access the dashboard.');
+      return;
+    }
+
+    const target = viewName === 'dashboard' ? 'dashboard' : 'landing';
+    landing.style.display = target === 'landing' ? 'block' : 'none';
+    dashboard.style.display = target === 'dashboard' ? 'block' : 'none';
+    sessionStorage.setItem(VIEW_KEY, target);
+
+    if (target === 'dashboard') {
+      updateAuthUI();
+      if (typeof window.onDashboardShown === 'function') {
+        window.onDashboardShown();
+      }
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function bindEvents() {
+    const form = document.getElementById('officer-login-form');
+    if (form) {
+      form.addEventListener('submit', handleSubmit);
+    }
+
+    const overlay = document.getElementById('login-modal-overlay');
+    if (overlay) {
+      overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) closeLoginModal();
+      });
+    }
+  }
+
+  async function init() {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    bindEvents();
+    const savedView = sessionStorage.getItem(VIEW_KEY);
+    if (savedView === 'dashboard' && isAuthenticated()) {
+      showView('dashboard');
+    } else {
+      showView('landing');
+    }
+    const verifiedUser = await syncSessionWithBackend();
+    updateAuthUI();
+    if (sessionStorage.getItem(VIEW_KEY) === 'dashboard' && (!verifiedUser || !isAuthenticated())) {
+      clearSession();
+      showView('landing');
+    }
   }
 
   return {
     init,
+    getApiBase,
+    setApiBase,
+    buildUrl,
+    getToken,
+    getUser,
+    isAuthenticated,
+    isOfficer,
+    hasPermission,
+    apiFetch,
     openLoginModal,
     closeLoginModal,
-    showView,
+    openOrEnter,
     logout,
-    getCurrentUser: () => currentUser
+    syncSessionWithBackend,
+    updateAuthUI,
+    showView
   };
 })();
 
-window.openLoginModal = AuthPortal.openLoginModal;
-window.showView = AuthPortal.showView;
+function showView(viewName) {
+  AuthPortal.showView(viewName);
+}
+
+window.AuthPortal = AuthPortal;
+window.showView = showView;
+
+document.addEventListener('DOMContentLoaded', () => {
+  AuthPortal.init();
+});
