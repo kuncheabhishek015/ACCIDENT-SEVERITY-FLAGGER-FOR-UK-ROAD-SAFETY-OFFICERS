@@ -56,7 +56,8 @@
     priorRiskScore: null,
     benchmarkK: 25,
     kDebounceTimer: null,
-    activeTab: 'risk-evaluator'
+    activeTab: 'risk-evaluator',
+    activeModelLabel: 'Benchmark Winner'
   };
 
   function getBundle() {
@@ -153,7 +154,7 @@
         badge.classList.add('is-offline');
       }
       if (textEl) {
-        textEl.textContent = 'Offline Demo Mode (Start Flask API)';
+        textEl.textContent = 'Offline Demo Mode (API Unreachable)';
       }
       return null;
     }
@@ -201,6 +202,33 @@
     };
   }
 
+  function pickBestModelFromBenchmark(benchmark, modelsList) {
+    if (!benchmark || typeof benchmark !== 'object') return null;
+    const labelMap = {
+      'Logistic Regression': 'Logistic Regression (Balanced)',
+      'Random Forest': 'Random Forest (Balanced)',
+      'Decision Tree': 'Decision Tree (Depth=8)',
+      'XGBoost': 'XGBoost Classifier (Imbalance-Weighted)'
+    };
+    const candidates = Object.values(benchmark).filter(
+      (m) => m && m.model_name && !String(m.model_name).toLowerCase().includes('baseline')
+    );
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => {
+      const pA = Number(a.metrics_at_k?.K_25?.precision_at_k || 0);
+      const pB = Number(b.metrics_at_k?.K_25?.precision_at_k || 0);
+      if (pB !== pA) return pB - pA;
+      const aucDiff = Number(b.roc_auc || 0) - Number(a.roc_auc || 0);
+      if (aucDiff !== 0) return aucDiff;
+      return Number(b.f1_score || 0) - Number(a.f1_score || 0);
+    });
+    const bestName = candidates[0].model_name;
+    const fromModels = Array.isArray(modelsList)
+      ? modelsList.find((m) => String(m.label || '').toLowerCase().includes(String(bestName).toLowerCase()))
+      : null;
+    return fromModels?.label || labelMap[bestName] || bestName;
+  }
+
   async function loadLookups() {
     if (!AuthPortal.isAuthenticated()) return;
     let data = null;
@@ -217,22 +245,28 @@
     if (!data) return;
     state.lookups = data;
 
-    populateSelect('model_select', data.models, 'logistic_regression');
     populateSelect('road_type', data.road_type, 6);
     populateSelect('junction_detail', data.junction_detail, 13);
     populateSelect('weather_conditions', data.weather, 1);
     populateSelect('light_conditions', data.light, 1);
     populateSelect('speed_limit', data.speed_limits, 30);
 
+    const autoLabel =
+      data.default_model_label ||
+      pickBestModelFromBenchmark(getBundle()?.model_benchmark, data.models) ||
+      'Random Forest (Balanced)';
     updateConditionsStrip();
-    syncActiveModelBadge();
+    syncActiveModelBadge(autoLabel);
   }
 
-  function syncActiveModelBadge() {
-    const sel = document.getElementById('model_select');
+  function syncActiveModelBadge(modelLabel) {
+    if (modelLabel) {
+      state.activeModelLabel = modelLabel;
+    }
     const badge = document.getElementById('active-model-name');
-    if (sel && badge && sel.selectedOptions.length > 0) {
-      badge.textContent = sel.selectedOptions[0].textContent;
+    if (badge) {
+      const label = state.activeModelLabel || 'Benchmark Winner';
+      badge.textContent = label.startsWith('Auto:') ? label : `Auto: ${label}`;
     }
   }
 
@@ -358,7 +392,7 @@
     }
 
     const payload = {
-      model_id: document.getElementById('model_select')?.value || 'logistic_regression',
+      model_id: 'auto',
       road_type: Number(document.getElementById('road_type')?.value),
       junction_detail: Number(document.getElementById('junction_detail')?.value),
       weather_conditions: Number(document.getElementById('weather_conditions')?.value),
@@ -391,7 +425,7 @@
 
       state.lastRiskResult = data;
       updateConditionsStrip();
-      syncActiveModelBadge();
+      syncActiveModelBadge(data.serving_model_name);
 
       const riskPct = Number(data.predicted_risk_score_percent || 0);
       renderGaugeChart(riskPct);
@@ -433,7 +467,8 @@
       return data;
     } catch (err) {
       console.error('Evaluation error:', err);
-      alert('Backend Flask server unreachable. Start it with: python backend/app.py');
+      const endpoint = AuthPortal.getApiBase() || window.location.origin;
+      alert(`Backend API unreachable (${endpoint}). Check your Hugging Face Space / Docker backend or configure API URL via Ctrl+K.`);
       return null;
     } finally {
       if (btn) {
@@ -1345,12 +1380,11 @@
       chip.addEventListener('click', () => applyPreset(chip.getAttribute('data-preset')));
     });
 
-    ['model_select', 'road_type', 'junction_detail', 'weather_conditions', 'light_conditions', 'speed_limit'].forEach((id) => {
+    ['road_type', 'junction_detail', 'weather_conditions', 'light_conditions', 'speed_limit'].forEach((id) => {
       const el = document.getElementById(id);
       if (!el) return;
       el.addEventListener('change', () => {
         updateConditionsStrip();
-        syncActiveModelBadge();
       });
     });
 

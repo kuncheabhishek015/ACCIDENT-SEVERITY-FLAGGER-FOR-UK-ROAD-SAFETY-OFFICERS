@@ -38,6 +38,7 @@ def test_ui_pages_and_public_registration_disabled(api_client):
     html = home.get_data(as_text=True)
     assert "Road Safety Officer Sign In" in html
     assert "Officer ID" in html
+    assert 'id="model_select"' not in html
     assert "Register Public / Customer" not in html
     assert "PUBLIC / CUSTOMER SIGN UP" not in html
     assert "1-Click Demo Quick-Fill" not in html
@@ -213,3 +214,62 @@ def test_end_to_end_admin_provisions_officer_lifecycle_and_dashboard_workflow(ap
     assert re_login.status_code == 200
     new_off_hdr = {"Authorization": f"Bearer {re_login.get_json()['token']}"}
     assert api_client.get("/api/collisions/shortlist?k=5", headers=new_off_hdr).status_code == 200
+
+
+def test_auto_model_selection_picks_benchmark_winner(api_client):
+    """When model_id is omitted or 'auto', API automatically picks the Precision@25/ROC-AUC winner."""
+    adm_hdr, _ = _admin_headers(api_client)
+    create_res = api_client.post("/api/admin/officers", headers=adm_hdr, json={
+        "officer_id": "RSO-9002",
+        "name": "Officer AutoSelect",
+        "email": "autoselect@roadsafety.gov.uk",
+        "password": "AutoSelect#9",
+    })
+    assert create_res.status_code == 201, create_res.get_json()
+
+    login_res = api_client.post("/api/auth/login", json={
+        "officer_id": "RSO-9002",
+        "password": "AutoSelect#9",
+    })
+    assert login_res.status_code == 200
+    off_hdr = {"Authorization": f"Bearer {login_res.get_json()['token']}"}
+
+    lookups = api_client.get("/api/collisions/lookups", headers=off_hdr)
+    assert lookups.status_code == 200
+    lk = lookups.get_json()
+    expected_best_id = backend_app.select_best_serving_model_id()
+    assert lk["selection_mode"] == "auto_benchmark"
+    assert lk["default_model_id"] == expected_best_id
+    assert expected_best_id == "random_forest"
+
+    payload = {
+        "road_type": 6,
+        "junction_detail": 13,
+        "weather_conditions": 1,
+        "light_conditions": 1,
+        "speed_limit": 30,
+    }
+    res_omitted = api_client.post("/api/collisions/risk", headers=off_hdr, json=payload)
+    assert res_omitted.status_code == 200, res_omitted.get_json()
+    assert res_omitted.get_json()["model_id"] == expected_best_id
+
+    res_auto = api_client.post("/api/collisions/risk", headers=off_hdr, json=dict(payload, model_id="auto"))
+    assert res_auto.status_code == 200, res_auto.get_json()
+    rj_auto = res_auto.get_json()
+    assert rj_auto["model_id"] == expected_best_id
+    assert rj_auto["serving_model_name"] == lk["default_model_label"]
+    assert rj_auto["predicted_risk_score_percent"] == res_omitted.get_json()["predicted_risk_score_percent"]
+    assert len(rj_auto["risk_explainability_factors"]) == 5
+
+
+def test_resolve_db_url_supports_env_overrides(monkeypatch, tmp_path):
+    """Container env vars DATABASE_URL and DATABASE_PATH override the default SQLite path."""
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///custom_env.db")
+    assert backend_app._resolve_db_url() == "sqlite:///custom_env.db"
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    custom_file = tmp_path / "nested" / "hf_space.db"
+    monkeypatch.setenv("DATABASE_PATH", str(custom_file))
+    resolved = backend_app._resolve_db_url()
+    assert resolved == f"sqlite:///{custom_file}"
+    assert custom_file.parent.is_dir()

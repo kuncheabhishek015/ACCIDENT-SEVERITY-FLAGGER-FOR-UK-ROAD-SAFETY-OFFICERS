@@ -28,6 +28,8 @@ const AdminPortal = (() => {
     }
     const custom = localStorage.getItem('stats19_api_base');
     if (custom) return custom.replace(/\/+$/, '');
+    const configured = (window.APP_CONFIG?.API_BASE_URL || '').trim().replace(/\/+$/, '');
+    if (configured) return configured;
     const host = (window.location.hostname || '').toLowerCase();
     if (window.location.protocol === 'file:' || host.endsWith('.web.app') || host.endsWith('.firebaseapp.com')) {
       return 'http://127.0.0.1:5000';
@@ -187,7 +189,8 @@ const AdminPortal = (() => {
       showDashboardView(data.user);
     } catch (err) {
       console.error('Admin login error:', err);
-      setLoginStatus('Backend server unreachable. Start Flask via: python backend/app.py', 'error');
+      const endpoint = getApiBase() || window.location.origin;
+      setLoginStatus(`Backend API unreachable (${endpoint}). Ensure the Hugging Face/Docker backend is running.`, 'error');
     } finally {
       if (btn) {
         btn.disabled = false;

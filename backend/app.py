@@ -7,6 +7,7 @@ model retraining, and SQLite query audit logging.
 """
 
 import csv
+import gc
 import io
 import json
 import os
@@ -21,6 +22,7 @@ import pandas as pd
 from flask import Flask, Response, g, jsonify, request, send_from_directory
 from flask_cors import CORS
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 # Add root directory to sys.path
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -39,9 +41,9 @@ from src.explainability import ExplainabilityEngine
 from src.model_trainer import AccidentSeverityModelTrainer
 from src.probabilistic_engine import ProbabilisticRiskEngine
 from src.statistical_analysis import run_full_statistical_analysis
-from src.visualization import DataVisualizationEngine
 
 app = Flask(__name__, static_folder='../frontend', static_url_path='')
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 app.config['SECRET_KEY'] = os.environ.get(
     'APP_SECRET_KEY', 'stats19-road-safety-dev-secret-key-2026'
 )
@@ -100,6 +102,7 @@ model_benchmark_results: Optional[Dict[str, Any]] = None
 preprocessor = None
 shap_background = None
 serving_model = None
+serving_model_id: str = 'logistic_regression'
 eda_analytics_cache: Optional[Dict[str, Any]] = None
 
 
@@ -252,9 +255,42 @@ def compute_eda_analytics(df: pd.DataFrame) -> Dict[str, Any]:
     }
 
 
+def select_best_serving_model_id() -> str:
+    """Selects the top-performing available ML model by Precision@25, ROC-AUC, then F1."""
+    if not loaded_models:
+        return 'logistic_regression'
+
+    benchmark = model_benchmark_results or {}
+    best_id = None
+    best_score = None
+
+    for m_id in loaded_models:
+        meta = MODEL_REGISTRY.get(m_id, {})
+        b_key = meta.get('benchmark_key')
+        entry = benchmark.get(b_key, {}) if b_key else {}
+        if not entry:
+            continue
+        k25 = (entry.get('metrics_at_k') or {}).get('K_25') or {}
+        score = (
+            float(k25.get('precision_at_k', 0.0)),
+            float(entry.get('roc_auc', 0.0)),
+            float(entry.get('f1_score', 0.0)),
+        )
+        if best_score is None or score > best_score:
+            best_score = score
+            best_id = m_id
+
+    if best_id and best_id in loaded_models:
+        return best_id
+    for fallback_id in ('random_forest', 'logistic_regression'):
+        if fallback_id in loaded_models:
+            return fallback_id
+    return next(iter(loaded_models.keys()))
+
+
 def _load_models_and_explainers():
     """Loads serialized preprocessor, SHAP background, and all ML models into memory."""
-    global preprocessor, shap_background, serving_model
+    global preprocessor, shap_background, serving_model, serving_model_id
     preproc_path = os.path.join(MODELS_DIR, 'preprocessor.joblib')
     bg_path = os.path.join(MODELS_DIR, 'shap_background.joblib')
 
@@ -271,7 +307,8 @@ def _load_models_and_explainers():
             loaded_models[m_id] = mdl
             explainability_engines[m_id] = ExplainabilityEngine(preprocessor, mdl, shap_background)
 
-    serving_model = loaded_models.get('logistic_regression')
+    serving_model_id = select_best_serving_model_id()
+    serving_model = loaded_models.get(serving_model_id)
 
 
 def build_council_prescriptions(input_dict: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -371,6 +408,22 @@ def build_council_prescriptions(input_dict: Dict[str, Any]) -> List[Dict[str, An
     return prescriptions
 
 
+def _resolve_db_url() -> str:
+    """Resolves SQLite or SQLAlchemy DB URL for local dev, Docker, and Hugging Face Spaces."""
+    env_url = os.environ.get('DATABASE_URL', '').strip()
+    if env_url:
+        return env_url
+    env_path = os.environ.get('DATABASE_PATH', '').strip()
+    if env_path:
+        db_dir = os.path.dirname(os.path.abspath(env_path))
+        if db_dir:
+            os.makedirs(db_dir, exist_ok=True)
+        return f'sqlite:///{env_path}'
+    if os.path.isdir('/data') and os.access('/data', os.W_OK):
+        return 'sqlite:////data/collision_queries.db'
+    return f"sqlite:///{os.path.join(ROOT_DIR, 'collision_queries.db')}"
+
+
 def initialize_app_data(force_retrain: bool = False):
     """Initializes STATS19 dataset, ML models, SHAP explainers, analytics cache, and SQLite DB."""
     global decoder, decoded_df, clean_df, prob_engine, db_manager
@@ -378,14 +431,26 @@ def initialize_app_data(force_retrain: bool = False):
 
     print("Initializing Flask REST Server Data & Pipeline...")
 
-    decoder = Stats19Decoder(DATA_PATH)
+    decoder = Stats19Decoder(
+        DATA_PATH,
+        usecols=[
+            'collision_index',
+            'collision_severity',
+            'weather_conditions',
+            'light_conditions',
+            'road_type',
+            'junction_detail',
+            'speed_limit',
+            'number_of_vehicles',
+            'number_of_casualties',
+        ],
+    )
     decoded_df = decoder.decode()
     clean_df = decoder.get_clean_features_df()
     prob_engine = ProbabilisticRiskEngine(decoded_df)
     eda_analytics_cache = compute_eda_analytics(decoded_df)
 
-    db_path = os.path.join(ROOT_DIR, 'collision_queries.db')
-    db_manager = DatabaseManager(f'sqlite:///{db_path}')
+    db_manager = DatabaseManager(_resolve_db_url())
 
     os.makedirs(REPORTS_DIR, exist_ok=True)
     os.makedirs(MODELS_DIR, exist_ok=True)
@@ -423,6 +488,7 @@ def initialize_app_data(force_retrain: bool = False):
             json.dump(model_benchmark_results, f, indent=2)
 
     _load_models_and_explainers()
+    gc.collect()
     print(f"Flask Server Initialization Complete! Loaded {len(loaded_models)} ML Classifiers & SHAP Explainers.")
 
 
@@ -461,12 +527,15 @@ def serve_visualization(filename):
 def health():
     _ensure_initialized()
     db_status = db_manager.health_check()
+    best_id = select_best_serving_model_id()
     return jsonify({
         'status': 'ok',
         'database': {'connected': db_status.get('connected', True)},
         'dataset_records': int(len(decoded_df)) if decoded_df is not None else 0,
         'loaded_models': list(loaded_models.keys()),
         'shap_explainers_ready': list(explainability_engines.keys()),
+        'default_model_id': best_id,
+        'default_model_label': MODEL_REGISTRY.get(best_id, {}).get('label', best_id),
     })
 
 
@@ -669,6 +738,7 @@ def get_lookups():
         sorted({int(v) for v in clean_df['speed_limit'].dropna().unique() if int(v) in VALID_SPEED_LIMITS})
         if clean_df is not None else sorted(VALID_SPEED_LIMITS)
     )
+    best_id = select_best_serving_model_id()
     return jsonify({
         'weather': _active_lookup_items(WEATHER_LOOKUP, 'weather_conditions'),
         'light': _active_lookup_items(LIGHT_LOOKUP, 'light_conditions'),
@@ -676,6 +746,9 @@ def get_lookups():
         'junction_detail': _active_lookup_items(JUNCTION_DETAIL_LOOKUP, 'junction_detail'),
         'speed_limits': speed_vals or sorted(VALID_SPEED_LIMITS),
         'models': [{'id': k, 'label': meta['label']} for k, meta in MODEL_REGISTRY.items()],
+        'default_model_id': best_id,
+        'default_model_label': MODEL_REGISTRY.get(best_id, {}).get('label', best_id),
+        'selection_mode': 'auto_benchmark',
     })
 
 
@@ -710,10 +783,15 @@ def predict_risk():
     except ValueError as err:
         return jsonify({'error': str(err)}), 400
 
-    chosen_model_id = str(data.get('model_id') or 'logistic_regression').strip().lower()
+    raw_model_id = str(data.get('model_id') or '').strip().lower()
+    if not raw_model_id or raw_model_id == 'auto':
+        chosen_model_id = select_best_serving_model_id()
+    else:
+        chosen_model_id = raw_model_id
+
     if chosen_model_id not in MODEL_REGISTRY:
         return jsonify({
-            'error': f"Invalid value '{chosen_model_id}' for field 'model_id'. Choose from {list(MODEL_REGISTRY.keys())}."
+            'error': f"Invalid value '{chosen_model_id}' for field 'model_id'. Choose from {list(MODEL_REGISTRY.keys())} or 'auto'."
         }), 400
 
     active_model = loaded_models.get(chosen_model_id, serving_model)
@@ -749,7 +827,11 @@ def predict_risk():
     model_risk_multiplier = round(ml_prob_severe / prior_p, 2)
 
     # 3. Real SHAP + Bayesian Risk Explainability
-    explainer = explainability_engines.get(chosen_model_id) or explainability_engines['logistic_regression']
+    explainer = (
+        explainability_engines.get(chosen_model_id)
+        or explainability_engines.get(serving_model_id)
+        or next(iter(explainability_engines.values()), None)
+    )
     explain_factors = explainer.explain_prediction(input_dict, bayesian_evidence=evidence)
     explanation_summary = explainer.build_explanation_summary(
         ml_prob_percent, evidence, explain_factors, active_model_name
@@ -891,6 +973,7 @@ def retrain_models():
     """Officer/Admin endpoint to retrain LR, RF, DT, and XGBoost on STATS19 records."""
     initialize_app_data(force_retrain=True)
     # Also refresh Matplotlib EDA plots cleanly
+    from src.visualization import DataVisualizationEngine
     viz_engine = DataVisualizationEngine(decoded_df)
     viz_engine.generate_all_visualizations()
     return jsonify({
@@ -938,6 +1021,10 @@ def export_query_history_csv():
         mimetype='text/csv',
         headers={'Content-Disposition': 'attachment; filename=sql_audit_query_logs.csv'},
     )
+
+
+if os.environ.get('INIT_ON_IMPORT', '0').strip() == '1':
+    initialize_app_data()
 
 
 if __name__ == '__main__':

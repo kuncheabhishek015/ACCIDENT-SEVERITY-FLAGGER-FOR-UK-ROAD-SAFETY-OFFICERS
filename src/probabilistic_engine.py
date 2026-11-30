@@ -67,23 +67,23 @@ class ProbabilisticRiskEngine:
         Filters dataframe matching query conditions and computes exact historical collision metrics.
         Tracks match_level ('exact_5_factor', 'broad_3_factor', or 'global_prior') transparently.
         """
-        filtered_df = self.df.copy()
-
+        mask = pd.Series(True, index=self.df.index)
         for col, val in query_conditions.items():
-            if val is not None and col in filtered_df.columns:
-                filtered_df = filtered_df[filtered_df[col] == val]
+            if val is not None and col in self.df.columns:
+                mask &= (self.df[col] == val)
 
+        filtered_df = self.df.loc[mask]
         total_matched = len(filtered_df)
         match_level = 'exact_5_factor'
 
         if total_matched == 0:
             match_level = 'broad_3_factor'
-            fallback_df = self.df.copy()
+            fb_mask = pd.Series(True, index=self.df.index)
             for col in ['road_type', 'weather_conditions', 'light_conditions']:
-                if query_conditions.get(col) is not None and col in fallback_df.columns:
-                    fallback_df = fallback_df[fallback_df[col] == query_conditions[col]]
-            total_matched = len(fallback_df)
-            filtered_df = fallback_df
+                if query_conditions.get(col) is not None and col in self.df.columns:
+                    fb_mask &= (self.df[col] == query_conditions[col])
+            filtered_df = self.df.loc[fb_mask]
+            total_matched = len(filtered_df)
 
         if total_matched > 0:
             severe_count = int(filtered_df['is_severe'].sum())

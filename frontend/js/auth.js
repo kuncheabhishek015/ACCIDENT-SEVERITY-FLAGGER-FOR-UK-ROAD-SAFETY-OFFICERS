@@ -18,6 +18,8 @@ const AuthPortal = (() => {
     }
     const custom = localStorage.getItem(API_BASE_KEY);
     if (custom) return custom.replace(/\/+$/, '');
+    const configured = (window.APP_CONFIG?.API_BASE_URL || '').trim().replace(/\/+$/, '');
+    if (configured) return configured;
     const host = (window.location.hostname || '').toLowerCase();
     if (window.location.protocol === 'file:' || host.endsWith('.web.app') || host.endsWith('.firebaseapp.com')) {
       return 'http://127.0.0.1:5000';
@@ -213,7 +215,8 @@ const AuthPortal = (() => {
       return true;
     } catch (err) {
       console.error('Officer sign in error:', err);
-      setStatusMsg('Backend server unreachable. Start Flask via: python backend/app.py', 'error');
+      const endpoint = getApiBase() || window.location.origin;
+      setStatusMsg(`Backend API unreachable (${endpoint}). Ensure the Hugging Face/Docker backend is running.`, 'error');
       if (window.SoundFX) window.SoundFX.playError?.();
       return false;
     } finally {

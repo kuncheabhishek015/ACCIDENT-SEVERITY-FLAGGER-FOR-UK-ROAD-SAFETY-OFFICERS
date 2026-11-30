@@ -73,14 +73,22 @@ SEVERITY_LOOKUP = {
 class Stats19Decoder:
     """Utility class to load and decode STATS19 collision datasets."""
 
-    def __init__(self, filepath: str):
+    def __init__(self, filepath: str, usecols=None):
         self.filepath = filepath
+        self.usecols = set(usecols) if usecols else None
         self.raw_df = None
         self.decoded_df = None
 
     def load_data(self) -> pd.DataFrame:
         """Load raw CSV dataset."""
-        self.raw_df = pd.read_csv(self.filepath, low_memory=False)
+        if self.usecols is not None:
+            self.raw_df = pd.read_csv(
+                self.filepath,
+                usecols=lambda c: c in self.usecols,
+                low_memory=False,
+            )
+        else:
+            self.raw_df = pd.read_csv(self.filepath, low_memory=False)
         return self.raw_df
 
     def decode(self) -> pd.DataFrame:
@@ -88,7 +96,8 @@ class Stats19Decoder:
         if self.raw_df is None:
             self.load_data()
 
-        df = self.raw_df.copy()
+        df = self.raw_df
+        self.raw_df = None
 
         # Map lookup dictionaries
         df['weather_label'] = df['weather_conditions'].map(WEATHER_LOOKUP).fillna('Unknown/Other')

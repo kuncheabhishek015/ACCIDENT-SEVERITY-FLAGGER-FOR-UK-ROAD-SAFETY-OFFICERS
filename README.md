@@ -1,3 +1,13 @@
+---
+title: Accident Severity Flagger API
+emoji: 🚦
+colorFrom: indigo
+colorTo: green
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # Accident Severity Flagger for UK Road Safety Officers
 **Academic Project Document — Project-I (Semester 1)**  
 **Student Name**: Kunche Abhishek  

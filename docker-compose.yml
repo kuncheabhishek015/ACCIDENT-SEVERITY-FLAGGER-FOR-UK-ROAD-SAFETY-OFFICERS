@@ -1,0 +1,18 @@
+services:
+  accident-severity-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "7860:7860"
+    environment:
+      PORT: "7860"
+      INIT_ON_IMPORT: "1"
+      DATABASE_PATH: "/app/data/collision_queries.db"
+      APP_SECRET_KEY: "${APP_SECRET_KEY:-stats19-road-safety-prod-secret-2026}"
+    volumes:
+      - sqlite_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  sqlite_data:
