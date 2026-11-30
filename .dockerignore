@@ -12,6 +12,8 @@ __pycache__/
 venv/
 env/
 .env
+collision_queries.db
+collision_queries.db-*
 .day_tracker
 post_day.ps1
 post_day.py

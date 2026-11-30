@@ -12,6 +12,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 import threading
 from functools import wraps
 from typing import Any, Dict, List, Optional
@@ -408,20 +409,45 @@ def build_council_prescriptions(input_dict: Dict[str, Any]) -> List[Dict[str, An
     return prescriptions
 
 
+def _is_sqlite_path_writable(db_path: str) -> bool:
+    """Verifies that both the parent directory and any existing SQLite file are writable."""
+    abs_path = os.path.abspath(db_path)
+    parent = os.path.dirname(abs_path)
+    try:
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        probe = os.path.join(parent, '.sqlite_write_probe')
+        with open(probe, 'w', encoding='utf-8') as f:
+            f.write('ok')
+        os.remove(probe)
+        if os.path.exists(abs_path) and not os.access(abs_path, os.W_OK):
+            return False
+        return True
+    except OSError:
+        return False
+
+
 def _resolve_db_url() -> str:
-    """Resolves SQLite or SQLAlchemy DB URL for local dev, Docker, and Hugging Face Spaces."""
+    """Resolves SQLite or SQLAlchemy DB URL for local dev, Docker, Render, and HF Spaces."""
     env_url = os.environ.get('DATABASE_URL', '').strip()
     if env_url:
         return env_url
+
+    candidates = []
     env_path = os.environ.get('DATABASE_PATH', '').strip()
     if env_path:
-        db_dir = os.path.dirname(os.path.abspath(env_path))
-        if db_dir:
-            os.makedirs(db_dir, exist_ok=True)
-        return f'sqlite:///{env_path}'
-    if os.path.isdir('/data') and os.access('/data', os.W_OK):
-        return 'sqlite:////data/collision_queries.db'
-    return f"sqlite:///{os.path.join(ROOT_DIR, 'collision_queries.db')}"
+        candidates.append(env_path)
+    if os.path.isdir('/data'):
+        candidates.append('/data/collision_queries.db')
+    candidates.append(os.path.join(ROOT_DIR, 'collision_queries.db'))
+    candidates.append(os.path.join(ROOT_DIR, 'data', 'collision_queries.db'))
+    candidates.append(os.path.join(tempfile.gettempdir(), 'collision_queries.db'))
+
+    for candidate in candidates:
+        if _is_sqlite_path_writable(candidate):
+            return f'sqlite:///{os.path.abspath(candidate)}'
+
+    return f"sqlite:///{os.path.join(tempfile.gettempdir(), 'collision_queries.db')}"
 
 
 def initialize_app_data(force_retrain: bool = False):
@@ -458,9 +484,19 @@ def initialize_app_data(force_retrain: bool = False):
     chi_path = os.path.join(REPORTS_DIR, 'chi_square_report.json')
     benchmark_path = os.path.join(REPORTS_DIR, 'model_benchmark.json')
 
-    statistical_report = run_full_statistical_analysis(clean_df)
-    with open(chi_path, 'w', encoding='utf-8') as f:
-        json.dump(statistical_report, f, indent=2)
+    if force_retrain or not os.path.exists(chi_path):
+        statistical_report = run_full_statistical_analysis(clean_df)
+        try:
+            with open(chi_path, 'w', encoding='utf-8') as f:
+                json.dump(statistical_report, f, indent=2)
+        except OSError:
+            pass
+    else:
+        try:
+            with open(chi_path, 'r', encoding='utf-8') as f:
+                statistical_report = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            statistical_report = run_full_statistical_analysis(clean_df)
 
     all_models_present = all(
         os.path.exists(os.path.join(MODELS_DIR, f'{m_id}.joblib'))

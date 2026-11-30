@@ -5,14 +5,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Hugging Face Spaces runs containers as non-root UID 1000
-RUN useradd -m -u 1000 user
+# Run container as non-root UID 1000 with writable /app and /app/data directories
+RUN useradd -m -u 1000 user \
+    && mkdir -p /app /app/data /app/reports /app/models_saved \
+    && chown -R user:user /app
 
 ENV HOME=/home/user \
     PATH="/home/user/.local/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     MPLCONFIGDIR=/tmp/matplotlib \
+    DATABASE_PATH=/app/data/collision_queries.db \
     PORT=7860 \
     INIT_ON_IMPORT=1
 
@@ -22,7 +25,7 @@ COPY backend/requirements.txt ./backend/requirements.txt
 RUN pip install --no-cache-dir -r backend/requirements.txt
 
 COPY --chown=user:user . /app
-RUN chmod -R u+rwX /app
+RUN chown -R user:user /app && chmod -R u+rwX /app
 
 USER user
 
