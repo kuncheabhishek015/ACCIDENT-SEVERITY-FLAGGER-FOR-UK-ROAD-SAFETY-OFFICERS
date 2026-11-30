@@ -9,7 +9,7 @@
  */
 window.APP_CONFIG = Object.assign(
   {
-    API_BASE_URL: ''
+    API_BASE_URL: 'https://accident-severity-flagger-api.onrender.com'
   },
   window.APP_CONFIG || {}
 );
